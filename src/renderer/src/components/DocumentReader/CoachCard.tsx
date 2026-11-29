@@ -96,7 +96,7 @@ export function CoachImagePicker({ card, onClose }: { card: CoachCardData; onClo
         <button key={candidate.dataUrl.slice(-48) + index} type="button" aria-pressed={selected === index} title={candidate.title}
           onClick={() => setSelected(index)}
           className={`flex flex-col overflow-hidden rounded border text-left ${selected === index ? 'border-accent ring-1 ring-[var(--color-accent)]' : 'border-border'}`}>
-          <img src={candidate.dataUrl} alt={candidate.title} className="h-[72px] w-full object-cover" />
+          <img src={candidate.dataUrl} alt={candidate.title} className="h-[72px] w-full bg-[var(--ink-3)] object-contain" />
           <span className="truncate px-1 py-0.5 text-[10px] text-on-surface-muted">{candidate.source}</span>
         </button>
       ))}
@@ -129,7 +129,7 @@ export function CoachCardBody({ card, deck, image, onDone, compact = false }: { 
   return <>
     {!compact && picking && <CoachImagePicker card={card} onClose={() => setPicking(false)} />}
     {!compact && !picking && ready && (
-      <img src={image!.dataUrl} alt={image!.pageTitle ?? card.title} className="mb-2 max-h-[180px] w-full rounded object-cover" />
+      <img src={image!.dataUrl} alt={image!.pageTitle ?? card.title} className="mx-auto mb-2 block h-auto max-h-[360px] w-auto max-w-full rounded object-contain" />
     )}
     {!compact && !picking && loading && (
       <div role="status" aria-label="그림을 불러오는 중" className="mb-2 flex h-[120px] w-full animate-pulse items-center justify-center rounded bg-[var(--ink-3)] text-[11px] text-on-surface-muted">그림을 불러오는 중…</div>
@@ -198,16 +198,19 @@ export function CoachHoverCard({ card, deck, rect, cardRef, onPointerEnter, onPo
 }) {
   const image = useCoachImage(card)
   const [position, setPosition] = useState({ top: rect.bottom + 6, left: rect.left })
+  // The picture keeps its own aspect ratio, so the card's height is only known once it has loaded.
+  const [imageLoads, setImageLoads] = useState(0)
   useLayoutEffect(() => {
     const bounds = cardRef.current?.getBoundingClientRect()
     if (!bounds) return
     const left = Math.max(8, Math.min(rect.left + rect.width / 2 - bounds.width / 2, window.innerWidth - bounds.width - 8))
     const top = rect.bottom + bounds.height + 6 <= window.innerHeight - 8 ? rect.bottom + 6 : Math.max(8, rect.top - bounds.height - 6)
     setPosition({ top, left })
-  }, [rect, image, cardRef])
+  }, [rect, image, imageLoads, cardRef])
   return createPortal(
     <div ref={cardRef} role="dialog" aria-label={`코치 카드: ${card.title}`} data-selection-menu="true" data-commentary-ui
       onPointerEnter={onPointerEnter} onPointerLeave={onPointerLeave}
+      onLoadCapture={() => setImageLoads(count => count + 1)}
       onKeyDown={event => { if (event.key === 'Escape') onClose() }}
       className="reader-overlay fixed z-50 w-[340px] rounded-md border border-border px-3 py-3 ui-text"
       style={{ ...position, maxWidth: 'calc(100vw - 16px)', maxHeight: 'calc(100vh - 16px)', overflowY: 'auto', background: 'var(--color-surface-alt)', boxShadow: 'var(--shadow-md)' }}>
