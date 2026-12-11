@@ -114,6 +114,11 @@ export async function addRecentFile(filePath: string): Promise<void> {
   store.set('recentFiles', recent)
 }
 
+/** Replace the whole list (sync merges another device's opens into it). */
+export function setRecentFiles(filePaths: string[]): void {
+  store.set('recentFiles', filePaths.slice(0, MAX_RECENT))
+}
+
 export function removeRecentFiles(filePaths: string[]): string[] {
   const remove = new Set(filePaths.map(filePath => path.resolve(filePath)))
   const recent = getRecentFiles().filter(filePath => !remove.has(filePath))

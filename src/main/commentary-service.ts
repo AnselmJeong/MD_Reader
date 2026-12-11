@@ -281,4 +281,36 @@ export function searchCommentaryNotes(term: string, limit = 2): Array<{ document
     .map(note => ({ documentId: note.documentId, markdown: note.markdown, quote: note.anchor.quote, createdAt: note.createdAt }))
 }
 
+// ─── Sync (sync/adapters.ts). Keys are "<documentId>/<id>"; asset ids are their PNG's sha256. ───
+
+export function exportCommentaryNotesForSync(): Map<string, CommentaryNote> {
+  const rows = database().prepare('SELECT document_id, id, payload FROM commentary_notes').all() as { document_id: string; id: string; payload: string }[]
+  return new Map(rows.map(row => [`${row.document_id}/${row.id}`, JSON.parse(row.payload) as CommentaryNote]))
+}
+
+export function applySyncedCommentaryNote(key: string, note: CommentaryNote | null): void {
+  const [documentId, id] = key.split('/')
+  validateDocumentId(documentId)
+  if (!note) database().prepare('DELETE FROM commentary_notes WHERE document_id = ? AND id = ?').run(documentId, id)
+  else {
+    validateNote(note)
+    if (note.documentId !== documentId || note.id !== id) throw new Error('synced note key mismatch')
+    putNote(note)
+  }
+  changed(documentId)
+}
+
+export function exportCommentaryAssetsForSync(): Array<{ documentId: string; id: string; name: string; data: Buffer }> {
+  return (database().prepare('SELECT document_id, id, name, data FROM commentary_assets').all() as { document_id: string; id: string; name: string; data: Buffer }[])
+    .map(row => ({ documentId: row.document_id, id: row.id, name: row.name, data: row.data }))
+}
+
+export function applySyncedCommentaryAsset(documentId: string, id: string, asset: { name: string; data: Buffer } | null): void {
+  validateDocumentId(documentId)
+  if (!asset) database().prepare('DELETE FROM commentary_assets WHERE document_id = ? AND id = ?').run(documentId, id)
+  else database().prepare('INSERT INTO commentary_assets VALUES (?, ?, ?, ?) ON CONFLICT(document_id, id) DO UPDATE SET name = excluded.name, data = excluded.data')
+    .run(documentId, id, asset.name, asset.data)
+  changed(documentId)
+}
+
 export function closeCommentaryDb() { db?.close(); db = null }

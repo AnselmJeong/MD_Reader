@@ -2,6 +2,7 @@ import type { AiProviderStatus, SubscriptionStatus, SubscriptionProvider } from 
 import type { BibliographyResult } from '../shared/bibliography'
 import type { CommentaryAPI } from '../shared/commentary'
 import type { CoachAPI, CoachDeckUpdate } from '../shared/coach'
+import type { SyncAPI, SyncChanges, SyncStatus } from '../shared/sync'
 import type { ChatImage, ModelVisionInfo } from '../shared/chat-images'
 import type { ChatRequestOptions } from '../shared/chat-request-options'
 import { contextBridge, ipcRenderer, IpcRendererEvent, webUtils } from 'electron'
@@ -130,6 +131,7 @@ export interface EpubReadingProgressRecord {
 export interface ElectronAPI {
   commentary: CommentaryAPI
   coach: CoachAPI
+  sync: SyncAPI
   file: {
     selectBibliography: (path: string) => Promise<BibliographyResult | null>
     resetBibliography: (path: string) => Promise<BibliographyResult>
@@ -265,6 +267,24 @@ export interface ElectronAPI {
 }
 
 const api: ElectronAPI = {
+  sync: {
+    status: () => ipcRenderer.invoke('sync:status'),
+    syncNow: () => ipcRenderer.invoke('sync:now'),
+    enableICloud: () => ipcRenderer.invoke('sync:enable-icloud'),
+    chooseFolder: () => ipcRenderer.invoke('sync:choose-folder'),
+    disable: () => ipcRenderer.invoke('sync:disable'),
+    setCopyBooks: (on) => ipcRenderer.invoke('sync:set-copy-books', on),
+    onStatus: (callback) => {
+      const handler = (_event: IpcRendererEvent, status: SyncStatus) => callback(status)
+      ipcRenderer.on('sync:status', handler)
+      return () => ipcRenderer.removeListener('sync:status', handler)
+    },
+    onChanged: (callback) => {
+      const handler = (_event: IpcRendererEvent, changes: SyncChanges) => callback(changes)
+      ipcRenderer.on('sync:changed', handler)
+      return () => ipcRenderer.removeListener('sync:changed', handler)
+    }
+  },
   commentary: {
     onEscape: (callback) => {
       const handler = () => callback()

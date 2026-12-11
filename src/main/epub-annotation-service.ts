@@ -199,6 +199,29 @@ export function deleteEpubAnnotation(params: DeleteEpubAnnotationParams): { succ
   return { success: true }
 }
 
+// ─── Sync (sync/adapters.ts): rows without this device's file path, keyed by their stable id ───
+
+export type SyncedAnnotation = Omit<EpubAnnotationRow, 'file_path'>
+
+export function exportAnnotationsForSync(): Map<string, SyncedAnnotation> {
+  const rows = getDb().prepare('SELECT * FROM epub_annotations').all() as EpubAnnotationRow[]
+  return new Map(rows.map(({ file_path: _path, ...row }) => [row.id, row]))
+}
+
+export function applySyncedAnnotation(id: string, value: SyncedAnnotation | null): void {
+  const database = getDb()
+  database.transaction(() => {
+    database.prepare('DELETE FROM epub_annotations WHERE id = ?').run(id)
+    if (!value) return
+    // The same passage marked on two devices before they synced: one row per place.
+    database.prepare('DELETE FROM epub_annotations WHERE document_id = ? AND cfi_range = ?').run(value.document_id, value.cfi_range)
+    database.prepare(`
+      INSERT INTO epub_annotations (id, document_id, file_name, file_path, cfi_range, text, style, kind, chapter_href, chapter_label, note, created_at, updated_at)
+      VALUES (@id, @document_id, @file_name, NULL, @cfi_range, @text, @style, @kind, @chapter_href, @chapter_label, @note, @created_at, @updated_at)
+    `).run({ ...value, id })
+  })()
+}
+
 export function closeEpubAnnotationDb(): void {
   db?.close()
   db = null

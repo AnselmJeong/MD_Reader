@@ -159,6 +159,40 @@ export function saveEpubReadingProgress(
   return mapRow(row)
 }
 
+// ─── Sync (sync/adapters.ts): rows without this device's file path ───
+
+export interface SyncedProgress {
+  fileName: string
+  cfi: string
+  chapterHref: string | null
+  chapterLabel: string | null
+  progress: number | null
+  updatedAt: number
+}
+
+export function exportProgressForSync(): Map<string, SyncedProgress> {
+  const rows = getDb().prepare('SELECT * FROM epub_reading_progress').all() as EpubReadingProgressRow[]
+  return new Map(rows.map(row => [row.document_id, {
+    fileName: row.file_name, cfi: row.cfi, chapterHref: row.chapter_href, chapterLabel: row.chapter_label,
+    progress: row.progress, updatedAt: row.updated_at
+  }]))
+}
+
+export function applySyncedProgress(documentId: string, value: SyncedProgress | null): void {
+  if (!value) {
+    getDb().prepare('DELETE FROM epub_reading_progress WHERE document_id = ?').run(documentId)
+    return
+  }
+  getDb().prepare(`
+    INSERT INTO epub_reading_progress (document_id, file_name, file_path, cfi, chapter_href, chapter_label, progress, updated_at)
+    VALUES (@documentId, @fileName, NULL, @cfi, @chapterHref, @chapterLabel, @progress, @updatedAt)
+    ON CONFLICT(document_id) DO UPDATE SET
+      file_name = excluded.file_name, cfi = excluded.cfi, chapter_href = excluded.chapter_href,
+      chapter_label = excluded.chapter_label, progress = excluded.progress, updated_at = excluded.updated_at
+  `).run({ documentId, fileName: value.fileName, cfi: value.cfi, chapterHref: value.chapterHref ?? null,
+    chapterLabel: value.chapterLabel ?? null, progress: value.progress ?? null, updatedAt: value.updatedAt })
+}
+
 export function closeEpubReadingProgressDb(): void {
   db?.close()
   db = null

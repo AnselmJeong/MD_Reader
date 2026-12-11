@@ -377,6 +377,8 @@ export function EpubDocumentView({ tab }: EpubDocumentViewProps) {
   const [returnCfi, setReturnCfi] = useState<string | null>(null)
   const [isEpubDragging, setIsEpubDragging] = useState(false)
   const [atChapterEnd, setAtChapterEnd] = useState(false)
+  /** A position another Mac reached in this book while it was open here. */
+  const [remotePosition, setRemotePosition] = useState<{ cfi: string; progress: number | null; chapterLabel: string | null } | null>(null)
   // The coach reads ahead: the text of the files after the current one, straight from the book
   // (not rendered), as the chapter's own text would be on screen.
   const loadUpcomingChapters = useCallback(async (chapterHref: string, max: number) => {
@@ -1366,6 +1368,35 @@ export function EpubDocumentView({ tab }: EpubDocumentViewProps) {
     ? 75 + normalizedPageWidth * 23
     : 58 + normalizedPageWidth * 28
 
+  // Other Macs' highlights and reading position, arriving through the sync folder while this book is open.
+  useEffect(() => window.api.sync.onChanged(changes => {
+    if (changes.progress?.includes(tab.documentHash)) {
+      void window.api.epub.getProgress({ documentId: tab.documentHash }).then(record => {
+        if (record?.cfi && record.cfi !== currentCfiRef.current) setRemotePosition({ cfi: record.cfi, progress: record.progress ?? null, chapterLabel: record.chapterLabel ?? null })
+      }).catch(console.error)
+    }
+    if (changes.annotations?.length) {
+      void window.api.epub.listAnnotations({ documentId: tab.documentHash, fileName: tab.fileName }).then(annotations => {
+        const rendition = renditionRef.current
+        if (!rendition) return
+        const kept = new Set(annotations.map(annotation => annotation.cfiRange))
+        for (const old of annotationsRef.current) if (!kept.has(old.cfiRange)) {
+          rendition.annotations.remove(old.cfiRange, 'highlight')
+          rendition.annotations.remove(old.cfiRange, 'underline')
+        }
+        annotationsRef.current = annotations
+        const currentTheme = useSettingsStore.getState().theme
+        annotations.forEach(annotation => applyEpubAnnotation(rendition, annotation, currentTheme, showAnnotationMenu))
+      }).catch(console.error)
+    }
+  }), [showAnnotationMenu, tab.documentHash, tab.fileName])
+
+  const jumpToRemotePosition = useCallback(() => {
+    const target = remotePosition
+    setRemotePosition(null)
+    if (target) void renditionRef.current?.display(target.cfi)
+  }, [remotePosition])
+
   return (
     <div className={`reading-stage epub-reading-stage ${focusMode ? 'focus-mode' : ''}`}>
       <ReadingPaneHeader
@@ -1452,6 +1483,13 @@ export function EpubDocumentView({ tab }: EpubDocumentViewProps) {
           <div className="epub-document-body flex min-w-0 flex-1 flex-col">
             <div className={`epub-viewer-shell epub-viewer-shell-${spreadMode} min-h-0 flex-1`}>
               <div ref={viewerRef as RefObject<HTMLDivElement>} className="epub-render-surface" />
+              {remotePosition && (
+                <div className="epub-remote-position ui-text" role="status">
+                  <span>다른 Mac에서 읽던 위치{remotePosition.chapterLabel ? ` · ${remotePosition.chapterLabel}` : ''}{remotePosition.progress != null ? ` · ${Math.round(remotePosition.progress * 100)}%` : ''}</span>
+                  <button onClick={jumpToRemotePosition}>이동</button>
+                  <button onClick={() => setRemotePosition(null)} aria-label="닫기">✕</button>
+                </div>
+              )}
               {returnCfi && (
                 <button
                   onClick={returnFromLink}

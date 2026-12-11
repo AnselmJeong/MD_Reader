@@ -288,6 +288,41 @@
   color: var(--color-surface);
 }
 
+.epub-remote-position {
+  position: absolute;
+  bottom: 14px;
+  left: 50%;
+  z-index: 21;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  transform: translateX(-50%);
+  border: 1px solid var(--hair-3);
+  border-radius: 999px;
+  background: var(--color-surface);
+  padding: 5px 6px 5px 14px;
+  color: var(--color-on-surface);
+  font-size: 12px;
+  box-shadow: var(--shadow-sm);
+  white-space: nowrap;
+}
+
+.epub-remote-position button {
+  border-radius: 999px;
+  padding: 3px 10px;
+  font-weight: 600;
+}
+
+.epub-remote-position button:first-of-type {
+  background: var(--color-on-surface);
+  color: var(--color-surface);
+}
+
+.epub-remote-position button:last-of-type {
+  padding: 3px 7px;
+  color: var(--color-on-surface-muted);
+}
+
 .epub-return-button {
   position: absolute;
   bottom: 14px;

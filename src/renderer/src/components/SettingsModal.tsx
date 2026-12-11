@@ -1,4 +1,4 @@
-import { BookOpen, Sparkles, Brain, Globe, Check, FolderOpen, GraduationCap } from 'lucide-react'
+import { BookOpen, Sparkles, Brain, Globe, Check, FolderOpen, GraduationCap, Cloud } from 'lucide-react'
 import { Button } from './ui/button'
 import { Input } from './ui/input'
 import { Textarea } from './ui/textarea'
@@ -9,6 +9,7 @@ import { Frame, FrameHeader, FrameTitle, FramePanel } from './reui/frame'
 import { Badge } from './reui/badge'
 
 import { SubscriptionAccounts } from './SubscriptionAccounts'
+import { SyncSettings } from './SyncSettings'
 import { modelLabel } from '../../../shared/subscription'
 import { useState, useEffect } from 'react'
 import { useSettingsStore } from '../store/useSettingsStore'
@@ -186,7 +187,7 @@ export function SettingsModal({ onClose }: SettingsModalProps) {
       <DialogHeader className="settings-heading"><DialogTitle>설정</DialogTitle><DialogDescription>읽기 환경과 AI 연결을 한곳에서 관리하세요.</DialogDescription></DialogHeader>
       <div className="settings-layout">
         <nav className="settings-nav" aria-label="설정 항목">
-          {[{ id: 'appearance', label: '읽기 환경', Icon: BookOpen }, { id: 'ai', label: 'AI 계정', Icon: Sparkles }, { id: 'search', label: '웹 검색', Icon: Globe }, { id: 'memory', label: '메모리', Icon: Brain }, { id: 'coach', label: '독서 코치', Icon: GraduationCap }].map(({id, label, Icon}) => <button key={id} onClick={() => navigate(id)} aria-current={section === id}><Icon />{label}</button>)}
+          {[{ id: 'appearance', label: '읽기 환경', Icon: BookOpen }, { id: 'ai', label: 'AI 계정', Icon: Sparkles }, { id: 'search', label: '웹 검색', Icon: Globe }, { id: 'memory', label: '메모리', Icon: Brain }, { id: 'coach', label: '독서 코치', Icon: GraduationCap }, { id: 'sync', label: '동기화', Icon: Cloud }].map(({id, label, Icon}) => <button key={id} onClick={() => navigate(id)} aria-current={section === id}><Icon />{label}</button>)}
         </nav>
         <div className="settings-content">
           <section id="settings-appearance" className="settings-section">
@@ -262,6 +263,9 @@ export function SettingsModal({ onClose }: SettingsModalProps) {
                 {coachUsage && <p role="status" className="text-xs text-muted-foreground">오늘 코치 호출 {coachUsage.calls}회 · 캐시에서 해결 {coachUsage.cacheHits}회{coachUsage.failures ? ` · 실패 ${coachUsage.failures}회` : ''}</p>}
               </FieldGroup>
             </FramePanel></Frame>
+          </section>
+          <section id="settings-sync" className="settings-section">
+            <SyncSettings />
           </section>
         </div>
       </div>
