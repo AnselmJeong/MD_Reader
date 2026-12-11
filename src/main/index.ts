@@ -9,6 +9,7 @@ import { closeEpubReadingProgressDb } from './epub-reading-progress-service'
 import { initializeAgentMemoryStartupRoutine } from './agent-memory-service'
 import { closeCommentaryDb } from './commentary-service'
 import { closeCoachDb } from './coach-store'
+import { closeSyncDb, startSync, syncBeforeQuit } from './sync/sync-service'
 import { readWindowState, rememberWindowState } from './window-state-service'
 
 let mainWindow: BrowserWindow | null = null
@@ -58,14 +59,18 @@ app.whenReady().then(() => {
   registerIpcHandlers()
   createWindow()
   void initializeAgentMemoryStartupRoutine()
+  startSync()
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()
   })
 })
 
-app.on('before-quit', () => {
+app.on('before-quit', (event) => {
+  // With sync on, the first quit waits a few seconds to publish the last changes, then quits again.
+  if (syncBeforeQuit(event)) return
   closeSubscriptions()
+  closeSyncDb()
   closeChatSessionDb()
   closeEpubAnnotationDb()
   closeEpubReadingProgressDb()

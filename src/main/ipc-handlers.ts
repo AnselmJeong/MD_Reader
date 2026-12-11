@@ -15,6 +15,7 @@ import type { CoachDeckRequest, CoachEvent, CoachImageCandidate, CoachSelectionC
 import type { SaveCommentary } from '../shared/commentary'
 import { readDocumentFile, getRecentFiles, addRecentFile, removeRecentFiles, writeFileContent, setDocumentBibliography } from './file-service'
 import { getRecentFileInfo, getRecentFileCover } from './recent-library-service'
+import { ensureDownloaded, noteDocumentOpened, registerSyncHandlers, syncBeforeOpen, watchDataChanges } from './sync/sync-service'
 import { listModels, generateChatTitle } from './ai-service'
 import { getModelVisionInfo } from './model-vision-service'
 import { validateChatImageMessages, writeChatExport } from './chat-image-service'
@@ -57,6 +58,19 @@ import {
 const activeAiRequests = new Map<number, AbortController>()
 
 export function registerIpcHandlers(): void {
+  watchDataChanges(ipcMain)
+  registerSyncHandlers(ipcMain)
+
+  /** Open a document: other Macs' positions first, then remember it for their libraries. */
+  const openDocument = async (filePath: string) => {
+    await ensureDownloaded(filePath)
+    if (path.extname(filePath).toLowerCase() === '.epub') await syncBeforeOpen()
+    const document = await readDocumentFile(filePath)
+    await addRecentFile(filePath)
+    void noteDocumentOpened(document.documentHash, filePath, document.kind)
+    return document
+  }
+
   const escapeHandlers = new WeakMap<Electron.WebContents, (event: Electron.Event, input: Electron.Input) => void>()
   ipcMain.on('commentary:escape-listening', (event, enabled: boolean) => {
     const contents = event.sender
@@ -142,19 +156,12 @@ export function registerIpcHandlers(): void {
       ]
     })
     if (result.canceled || result.filePaths.length === 0) return null
-    const filePath = result.filePaths[0]
-    const document = await readDocumentFile(filePath)
-    await addRecentFile(filePath)
-    return document
+    return openDocument(result.filePaths[0])
   })
 
   ipcMain.handle('file:read-image', (_event, documentPath: string, source: string) => readDocumentImage(documentPath, source))
 
-  ipcMain.handle('file:read', async (_event, filePath: string) => {
-    const document = await readDocumentFile(filePath)
-    await addRecentFile(filePath)
-    return document
-  })
+  ipcMain.handle('file:read', (_event, filePath: string) => openDocument(filePath))
 
   ipcMain.handle('file:select-bibliography', async (event, filePath: string) => {
     const win = BrowserWindow.fromWebContents(event.sender)

@@ -99,6 +99,20 @@ export default function App() {
     return () => { active = false }
   }, [filePath, setRecentFiles])
 
+  // Another Mac's opens and reading settings, arriving through the sync folder.
+  useEffect(() => window.api.sync.onChanged(changes => {
+    if (changes.library) void window.api.file.getRecent().then(setRecentFiles).catch(console.error)
+    if (changes.settings) void (window.api.settings.get() as Promise<Record<string, unknown>>).then(settings => {
+      if (settings?.theme) setTheme(settings.theme as 'light' | 'sepia' | 'dark')
+      if (settings?.fontSize) setFontSize(settings.fontSize as number)
+      if (settings?.aiSidebarFontSize) setAiSidebarFontSize(settings.aiSidebarFontSize as number)
+      if (settings?.lineHeight) setLineHeight(settings.lineHeight as number)
+      if (settings?.contentWidth) setContentWidth(settings.contentWidth as number)
+      if (typeof settings?.readerFontFamily === 'string') setReaderFontFamily(settings.readerFontFamily)
+      if (changes.settings.includes('systemPrompt')) setSystemPrompt(resolveAiSystemPrompt(settings?.systemPrompt), false)
+    }).catch(console.error)
+  }), [setAiSidebarFontSize, setContentWidth, setFontSize, setLineHeight, setReaderFontFamily, setRecentFiles, setSystemPrompt, setTheme])
+
   useEffect(() => {
     if (showSearch && activeTab) setShowHome(false)
   }, [showSearch, activeTab?.id])

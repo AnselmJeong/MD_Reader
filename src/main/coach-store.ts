@@ -1,6 +1,7 @@
 import { app } from 'electron'
 import path from 'node:path'
 import Database from 'better-sqlite3'
+import { createHash } from 'node:crypto'
 import {
   coachTermKey, DEFAULT_COACH_SETTINGS, EMPTY_COACH_PROFILE, sanitizePreferences,
   type CoachDeck, type CoachEncounter, type CoachReviewItem, type CoachEvent, type CoachPreferences, type CoachProfile, type CoachSettings, type CoachUsage
@@ -211,6 +212,69 @@ export function readReview(id: string): CoachReviewItem | null {
 }
 export function updateReview(item: CoachReviewItem) {
   database().prepare('UPDATE coach_reviews SET due_at = ?, interval_days = ?, reps = ? WHERE id = ?').run(item.dueAt, item.intervalDays, item.reps, item.id)
+}
+
+// ─── Sync (sync/adapters.ts): raw rows, so applying and exporting again gives the same value ───
+
+/** Per-device bookkeeping that must not travel: today's prepared chapters count against this device's limit. */
+const LOCAL_KV = new Set(['coach-prepared-chapters'])
+
+type SyncRow = Record<string, unknown>
+const allRows = (sql: string) => database().prepare(sql).all() as SyncRow[]
+const eventKey = (row: SyncRow) => createHash('sha1').update(JSON.stringify([row.document_id, row.chapter_href, row.type, row.card_id, row.payload, row.at])).digest('hex')
+
+export function exportCoachForSync() {
+  return {
+    decks: new Map(allRows('SELECT key, document_id, chapter_href, part, payload, created_at, imported FROM coach_decks').map(row => [String(row.key), row])),
+    preferences: new Map(allRows('SELECT document_id, payload, updated_at FROM coach_preferences').map(row => [String(row.document_id), row])),
+    reviews: new Map(allRows('SELECT * FROM coach_reviews').map(row => [String(row.id), row])),
+    terms: new Map(allRows('SELECT * FROM coach_terms').map(row => [`${row.term_key}\t${row.document_id}`, row])),
+    events: new Map(allRows('SELECT document_id, chapter_href, type, card_id, payload, at FROM coach_events').map(row => [eventKey(row), row])),
+    kv: new Map(allRows('SELECT key, value FROM coach_kv').filter(row => !LOCAL_KV.has(String(row.key))).map(row => [String(row.key), row])),
+    images: allRows('SELECT query_key, status, png, page_title, page_url, source, created_at FROM coach_images')
+  }
+}
+
+const SYNC_COLUMNS: Record<string, string[]> = {
+  coach_decks: ['key', 'document_id', 'chapter_href', 'part', 'payload', 'created_at', 'imported'],
+  coach_preferences: ['document_id', 'payload', 'updated_at'],
+  coach_reviews: ['id', 'document_id', 'book_title', 'chapter_href', 'chapter_label', 'question', 'recap', 'due_at', 'interval_days', 'reps', 'created_at'],
+  coach_terms: ['term_key', 'document_id', 'card_id', 'book_title', 'chapter_label', 'title', 'gloss', 'created_at'],
+  coach_kv: ['key', 'value'],
+  coach_images: ['query_key', 'status', 'png', 'page_title', 'page_url', 'source', 'created_at']
+}
+const insertRow = (table: string, row: SyncRow) => {
+  // Only known columns: the row came from a file in a shared folder.
+  const columns = SYNC_COLUMNS[table].filter(column => column in row)
+  database().prepare(`INSERT OR REPLACE INTO ${table} (${columns.join(', ')}) VALUES (${columns.map(c => '@' + c).join(', ')})`).run(Object.fromEntries(columns.map(column => [column, row[column]])))
+}
+
+export function applySyncedCoachRow(kind: 'decks' | 'preferences' | 'reviews' | 'terms' | 'events' | 'kv' | 'images', key: string, row: SyncRow | null) {
+  const db = database()
+  switch (kind) {
+    case 'decks': if (row) insertRow('coach_decks', { ...row, key }); else db.prepare('DELETE FROM coach_decks WHERE key = ?').run(key); break
+    case 'preferences': if (row) insertRow('coach_preferences', { ...row, document_id: key }); else db.prepare('DELETE FROM coach_preferences WHERE document_id = ?').run(key); break
+    case 'reviews': if (row) insertRow('coach_reviews', { ...row, id: key }); else db.prepare('DELETE FROM coach_reviews WHERE id = ?').run(key); break
+    case 'terms': {
+      const [termKey, documentId] = key.split('\t')
+      if (row) insertRow('coach_terms', { ...row, term_key: termKey, document_id: documentId })
+      else db.prepare('DELETE FROM coach_terms WHERE term_key = ? AND document_id = ?').run(termKey, documentId)
+      break
+    }
+    case 'events': {
+      if (row) {
+        const exists = (db.prepare('SELECT document_id, chapter_href, type, card_id, payload, at FROM coach_events WHERE document_id = ? AND at = ?').all(row.document_id, row.at) as SyncRow[])
+          .some(existing => eventKey(existing) === key)
+        if (!exists) db.prepare('INSERT INTO coach_events (document_id, chapter_href, type, card_id, payload, at) VALUES (@document_id, @chapter_href, @type, @card_id, @payload, @at)').run(row)
+      } else {
+        for (const existing of db.prepare('SELECT id, document_id, chapter_href, type, card_id, payload, at FROM coach_events').all() as SyncRow[])
+          if (eventKey(existing) === key) db.prepare('DELETE FROM coach_events WHERE id = ?').run(existing.id)
+      }
+      break
+    }
+    case 'kv': if (LOCAL_KV.has(key)) return; if (row) insertRow('coach_kv', { key, value: row.value }); else db.prepare('DELETE FROM coach_kv WHERE key = ?').run(key); break
+    case 'images': if (row) insertRow('coach_images', { ...row, query_key: key }); else db.prepare('DELETE FROM coach_images WHERE query_key = ?').run(key); break
+  }
 }
 
 export function closeCoachDb() { db?.close(); db = null }

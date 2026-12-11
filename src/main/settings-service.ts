@@ -13,7 +13,7 @@ interface AppSettings {
   systemPrompt: string
 }
 
-const store = new SimpleStore<AppSettings>('md-reader-settings', {
+const DEFAULT_SETTINGS: AppSettings = {
   theme: 'light',
   fontSize: 17,
   aiSidebarFontSize: 14,
@@ -22,7 +22,9 @@ const store = new SimpleStore<AppSettings>('md-reader-settings', {
   readerFontFamily: '',
   aiModel: 'codex:default',
   systemPrompt: DEFAULT_AI_SYSTEM_PROMPT
-})
+}
+
+const store = new SimpleStore<AppSettings>('md-reader-settings', DEFAULT_SETTINGS)
 
 store.deleteLegacyKeys(['ollamaModel'])
 
@@ -50,4 +52,17 @@ export function setSettings(key: string, value: unknown): void {
  */
 export function syncNativeTheme(): void {
   nativeTheme.themeSource = store.get('theme') === 'dark' ? 'dark' : 'light'
+}
+
+// ─── Sync (sync/sync-service.ts): the reading and chat preferences, one key each ───
+
+export const SYNCED_SETTINGS: Array<keyof AppSettings> = ['theme', 'fontSize', 'aiSidebarFontSize', 'lineHeight', 'contentWidth', 'readerFontFamily', 'aiModel', 'systemPrompt']
+
+export function exportSettingsForSync(): Map<string, { value: unknown; isDefault: boolean }> {
+  return new Map(SYNCED_SETTINGS.map(key => [key, { value: store.get(key), isDefault: store.get(key) === DEFAULT_SETTINGS[key] }]))
+}
+
+export function applySyncedSetting(key: string, value: unknown): void {
+  if (!SYNCED_SETTINGS.includes(key as keyof AppSettings)) return
+  setSettings(key, value ?? DEFAULT_SETTINGS[key as keyof AppSettings])
 }
