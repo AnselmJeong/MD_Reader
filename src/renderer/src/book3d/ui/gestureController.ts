@@ -7,6 +7,17 @@ export interface GestureCallbacks {
   onZoomChanged?: (zoom: number) => void;
   /** A tap that should not turn the page (e.g. on an underlined word). */
   isTapBlocked?: (event: PointerEvent) => boolean;
+  /** A drag that starts on printed text selects it instead of turning the page. */
+  selection?: TextSelectionGesture;
+}
+
+export interface TextSelectionGesture {
+  /** Pressed: true if the point is on text, so that a drag from here selects. */
+  canStart(event: PointerEvent): boolean;
+  /** The drag has begun (from the press point) or moved on. */
+  update(start: { clientX: number; clientY: number }, event: PointerEvent): void;
+  /** Released (or cancelled) after a selecting drag. */
+  end(event: PointerEvent | null): void;
 }
 
 export class GestureController {
@@ -22,7 +33,8 @@ export class GestureController {
   private lastY = 0;
   private lastMoveTime = 0;
   private velocityX = 0;
-  private mode: 'undecided' | 'turn' | 'pan' = 'undecided';
+  private mode: 'undecided' | 'turn' | 'pan' | 'select' = 'undecided';
+  private canSelect = false;
   private turnDirection: TurnDirection = 'next';
   private dragTurnStarted = false;
 
@@ -57,6 +69,7 @@ export class GestureController {
     this.velocityX = 0;
     this.mode = 'undecided';
     this.dragTurnStarted = false;
+    this.canSelect = this.callbacks.selection?.canStart(e) ?? false;
 
     try {
       this.canvas.setPointerCapture(e.pointerId);
@@ -85,8 +98,10 @@ export class GestureController {
     const dist = Math.hypot(totalDx, totalDy);
 
     if (this.mode === 'undecided') {
-      if (dist < 8) return;
-      if (this.stage.getZoom() > 1.04) {
+      if (dist < (this.canSelect ? 5 : 8)) return;
+      if (this.canSelect) {
+        this.mode = 'select';
+      } else if (this.stage.getZoom() > 1.04) {
         this.mode = 'pan';
       } else {
         this.mode = 'turn';
@@ -95,6 +110,11 @@ export class GestureController {
         const dragY = this.getDragYNormalized(e.clientY);
         this.dragTurnStarted = this.stage.beginDragTurn(this.turnDirection, dragY);
       }
+    }
+
+    if (this.mode === 'select') {
+      this.callbacks.selection?.update({ clientX: this.startX, clientY: this.startY }, e);
+      return;
     }
 
     if (this.mode === 'pan') {
@@ -123,6 +143,12 @@ export class GestureController {
 
     const totalDx = e.clientX - this.startX;
     const totalDy = e.clientY - this.startY;
+
+    if (this.mode === 'select') {
+      this.mode = 'undecided';
+      this.callbacks.selection?.end(e.type === 'pointercancel' ? null : e);
+      return;
+    }
 
     if (this.mode === 'undecided' && Math.hypot(totalDx, totalDy) < 9) {
       if (this.callbacks.isTapBlocked?.(e)) return;

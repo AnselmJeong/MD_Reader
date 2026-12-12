@@ -456,8 +456,8 @@ export class BookStage {
   }
 
   /** Redraw some pages' textures in place (their content changed, e.g. underlines). */
-  public repaintPages(pageIndices: number[]): void {
-    void this.textureCache.repaintPages(pageIndices).then(() => this.requestRender());
+  public repaintPages(pageIndices: number[]): Promise<void> {
+    return this.textureCache.repaintPages(pageIndices).then(() => this.requestRender());
   }
 
   /** Which resting page is under a screen point, and where on it (u: 0 left → 1 right, v: 0 bottom → 1 top). */
