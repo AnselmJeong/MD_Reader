@@ -32,7 +32,8 @@ function SectionTitle({ icon, children, aside }: { icon?: ReactNode; children: R
 function ReviewList() {
   const reviews = useCoachStore(state => state.reviews)
   const answerReview = useCoachStore(state => state.answerReview)
-  useEffect(() => { void useCoachStore.getState().loadReviews() }, [])
+  const documentId = useCoachStore(state => state.documentId)
+  useEffect(() => { void useCoachStore.getState().loadReviews() }, [documentId])
   if (!reviews.length) return null
   return <section className="coach-panel">
     <SectionTitle icon={<RotateCcw />} aside={`${reviews.length}개`}>오늘 복습할 질문</SectionTitle>
