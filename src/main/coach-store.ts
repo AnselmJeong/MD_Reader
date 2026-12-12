@@ -67,9 +67,13 @@ export function insertImportedDeck(deck: CoachDeck): boolean {
     .run({ key: deck.key, documentId: deck.documentId, chapterHref: deck.chapterHref, part: deck.part, payload: JSON.stringify(deck), createdAt: deck.createdAt }).changes > 0
 }
 
-/** The imported deck for a chapter part, used when this reader's own cache key differs (another request text). */
-export function readImportedDeck(documentId: string, chapterHref: string, part: number): CoachDeck | null {
-  const row = database().prepare('SELECT payload FROM coach_decks WHERE document_id = ? AND chapter_href = ? AND part = ? AND imported = 1 ORDER BY created_at DESC LIMIT 1')
+/**
+ * The newest deck already made for a chapter part, whatever request text made it: cards that came
+ * inside the EPUB, and cards made before the reader rewrote the coach request for this book. The
+ * cache key holds the request text, so without this a changed request hides every earlier card.
+ */
+export function readChapterPartDeck(documentId: string, chapterHref: string, part: number): CoachDeck | null {
+  const row = database().prepare('SELECT payload FROM coach_decks WHERE document_id = ? AND chapter_href = ? AND part = ? ORDER BY created_at DESC LIMIT 1')
     .get(documentId, chapterHref.split('#')[0], part) as { payload: string } | undefined
   return row ? JSON.parse(row.payload) as CoachDeck : null
 }
@@ -203,8 +207,12 @@ export function insertReviews(items: CoachReviewItem[]): number {
   database().transaction(() => { for (const item of items) added += insert.run({ ...item, recap: JSON.stringify(item.recap) }).changes })()
   return added
 }
-export function readDueReviews(now: number, limit = 20): CoachReviewItem[] {
-  return (database().prepare('SELECT * FROM coach_reviews WHERE due_at <= ? ORDER BY due_at LIMIT ?').all(now, limit) as ReviewRow[]).map(reviewFromRow)
+/** Due questions, only this book's when a documentId is given. */
+export function readDueReviews(now: number, limit = 20, documentId?: string): CoachReviewItem[] {
+  const rows = documentId
+    ? database().prepare('SELECT * FROM coach_reviews WHERE due_at <= ? AND document_id = ? ORDER BY due_at LIMIT ?').all(now, documentId, limit)
+    : database().prepare('SELECT * FROM coach_reviews WHERE due_at <= ? ORDER BY due_at LIMIT ?').all(now, limit)
+  return (rows as ReviewRow[]).map(reviewFromRow)
 }
 export function readReview(id: string): CoachReviewItem | null {
   const row = database().prepare('SELECT * FROM coach_reviews WHERE id = ?').get(id) as ReviewRow | undefined
