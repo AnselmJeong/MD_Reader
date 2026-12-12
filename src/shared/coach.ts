@@ -227,7 +227,8 @@ export interface CoachAPI {
   getMemoryLinks: (request: CoachLinksRequest) => Promise<CoachMemoryLinks>
   openedCards: (documentId: string, chapterHref: string) => Promise<string[]>
   addReviews: (request: CoachReviewRequest) => Promise<number>
-  dueReviews: () => Promise<CoachReviewItem[]>
+  /** Due questions of the open book (matched by document id, or by title for re-saved copies). */
+  dueReviews: (book: { documentId: string; bookTitle: string }) => Promise<CoachReviewItem[]>
   answerReview: (id: string, remembered: boolean) => Promise<CoachReviewItem | null>
 }
 

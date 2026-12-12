@@ -32,12 +32,14 @@ function SectionTitle({ icon, children, aside }: { icon?: ReactNode; children: R
 function ReviewList() {
   const reviews = useCoachStore(state => state.reviews)
   const answerReview = useCoachStore(state => state.answerReview)
-  useEffect(() => { void useCoachStore.getState().loadReviews() }, [])
+  const documentId = useCoachStore(state => state.documentId)
+  const bookTitle = useCoachStore(state => state.bookTitle)
+  useEffect(() => { void useCoachStore.getState().loadReviews() }, [documentId, bookTitle])
   if (!reviews.length) return null
   return <section className="coach-panel">
-    <SectionTitle icon={<RotateCcw />} aside={`${reviews.length}개`}>오늘 복습할 질문</SectionTitle>
+    <SectionTitle icon={<RotateCcw />} aside={`${reviews.length}개`}>이 책에서 오늘 복습할 질문</SectionTitle>
     <ul className="coach-review-list">{reviews.map(item => <li key={item.id}>
-      <span className="coach-meta">《{item.bookTitle}》 {item.chapterLabel}</span>
+      <span className="coach-meta">{item.chapterLabel}</span>
       <span className="text-on-surface">{item.question}</span>
       <div className="coach-review-actions">
         <button className="coach-chip-button is-primary" onClick={() => void answerReview(item.id, true)}>기억나요</button>

@@ -116,7 +116,14 @@ export const useCoachStore = create<CoachState>((set, get) => ({
       set(state => ({ memoryLinks: { ...state.memoryLinks, [key]: links } }))
     } catch (error) { console.error('[Coach] Failed to load memory links:', error) }
   },
-  loadReviews: async () => { try { set({ reviews: await window.api.coach.dueReviews() }) } catch { /* keep the last list */ } },
+  loadReviews: async () => {
+    const { documentId, bookTitle } = get()
+    if (!documentId) { set({ reviews: [] }); return }
+    try {
+      const reviews = await window.api.coach.dueReviews({ documentId, bookTitle })
+      if (get().documentId === documentId) set({ reviews })
+    } catch { /* keep the last list */ }
+  },
   answerReview: async (id, remembered) => {
     await window.api.coach.answerReview(id, remembered)
     set(state => ({ reviews: state.reviews.filter(item => item.id !== id) }))
