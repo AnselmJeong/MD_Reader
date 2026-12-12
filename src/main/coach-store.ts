@@ -67,9 +67,13 @@ export function insertImportedDeck(deck: CoachDeck): boolean {
     .run({ key: deck.key, documentId: deck.documentId, chapterHref: deck.chapterHref, part: deck.part, payload: JSON.stringify(deck), createdAt: deck.createdAt }).changes > 0
 }
 
-/** The imported deck for a chapter part, used when this reader's own cache key differs (another request text). */
-export function readImportedDeck(documentId: string, chapterHref: string, part: number): CoachDeck | null {
-  const row = database().prepare('SELECT payload FROM coach_decks WHERE document_id = ? AND chapter_href = ? AND part = ? AND imported = 1 ORDER BY created_at DESC LIMIT 1')
+/**
+ * The newest deck already made for a chapter part, whatever request text made it: cards that came
+ * inside the EPUB, and cards made before the reader rewrote the coach request for this book. The
+ * cache key holds the request text, so without this a changed request hides every earlier card.
+ */
+export function readChapterPartDeck(documentId: string, chapterHref: string, part: number): CoachDeck | null {
+  const row = database().prepare('SELECT payload FROM coach_decks WHERE document_id = ? AND chapter_href = ? AND part = ? ORDER BY created_at DESC LIMIT 1')
     .get(documentId, chapterHref.split('#')[0], part) as { payload: string } | undefined
   return row ? JSON.parse(row.payload) as CoachDeck : null
 }

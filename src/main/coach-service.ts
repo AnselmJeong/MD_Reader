@@ -6,7 +6,7 @@ import { getAiProviderConfig } from './ai-provider-settings'
 import { fetchImageBytes, findWikipediaImage, searchBraveImages, type CoachImageLookup } from './coach-image-service'
 import { searchTinyFishWeb } from './tinyfish-web-search-service'
 import {
-  appendEvent, countUsage, insertReviews, readDeck, readDocumentDecks, readImportedDeck, insertImportedDeck, readReadyImages, readDueReviews, readEncounters, readImage, readKv, readLastPreferences, readPreparedChapters, markChapterPrepared, readOpenedCardIds, readPreferences,
+  appendEvent, countUsage, insertReviews, readDeck, readDocumentDecks, readChapterPartDeck, insertImportedDeck, readReadyImages, readDueReviews, readEncounters, readImage, readKv, readLastPreferences, readPreparedChapters, markChapterPrepared, readOpenedCardIds, readPreferences,
   readProfile, readReview, readSettings, readUsage, updateReview, writeDeck, writeImage, writeKv, writePreferences, writeProfile, writeSettings, writeTerms
 } from './coach-store'
 import { searchCommentaryNotes } from './commentary-service'
@@ -148,8 +148,8 @@ export function requestCoachDeck(request: CoachDeckRequest): CoachDeckUpdate {
   rememberChapterLabel(request)
   const key = deckKey(request, preferences)
   if (!request.force) {
-    // Cards that came inside the EPUB count as this reader's cache, whatever request text made them.
-    const cached = readDeck(key) ?? readImportedDeck(request.documentId, request.chapterHref, request.part)
+    // Cards already made for this part (inside the EPUB, or under an earlier request text) count as the cache.
+    const cached = readDeck(key) ?? readChapterPartDeck(request.documentId, request.chapterHref, request.part)
     if (cached) { countUsage('cache_hits'); return { ...base, status: 'ready', deck: withEarlierCards(cached, earlierCards(request)) } }
   }
   if (inFlight.has(key)) return { ...base, status: 'generating' }
@@ -204,7 +204,7 @@ export function prefetchCoachDecks(documentId: string, requests: CoachDeckReques
     const base = { documentId, chapterHref: request.chapterHref, part: request.part }
     const key = keys[index]
     rememberChapterLabel(request)
-    const cached = readDeck(key) ?? readImportedDeck(documentId, request.chapterHref, request.part)
+    const cached = readDeck(key) ?? readChapterPartDeck(documentId, request.chapterHref, request.part)
     if (cached) return { ...base, status: 'ready', deck: withEarlierCards(cached, earlierCards(request)) }
     if (inFlight.has(key)) return { ...base, status: 'generating' }
     if (pending.some(job => job.key === key) || prefetchQueue.some(job => job.key === key)) return { ...base, status: 'queued' }
