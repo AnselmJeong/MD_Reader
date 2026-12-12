@@ -7,14 +7,18 @@ import {
 } from './epubPaginator';
 import { getMathImage, MATH_PAD } from './mathLayout';
 
-/** A dotted underline under marked words, in logical page coordinates. */
-export interface PageMarkRect {
-  cardId: string;
+/** The box of some words on one printed line, in logical page coordinates. */
+export interface PageSelectionRect {
   x: number;
   y: number;
   width: number;
   height: number;
   baseline: number;
+}
+
+/** A dotted underline under marked words, in logical page coordinates. */
+export interface PageMarkRect extends PageSelectionRect {
+  cardId: string;
 }
 
 export interface PageImageResolver {
@@ -32,7 +36,8 @@ export async function renderPaginatedPageToCanvas(
   pixelWidth: number,
   pixelHeight: number,
   imageResolver: PageImageResolver,
-  marks?: { rects: PageMarkRect[]; color: string }
+  marks?: { rects: PageMarkRect[]; color: string },
+  selection?: { rects: PageSelectionRect[]; color: string }
 ): Promise<void> {
   if (canvas.width !== pixelWidth || canvas.height !== pixelHeight) {
     canvas.width = pixelWidth;
@@ -196,6 +201,17 @@ export async function renderPaginatedPageToCanvas(
     ctx.globalAlpha = 0.13;
     for (const mark of marks.rects) {
       ctx.fillRect(mark.x - 1, mark.y + 2, mark.width + 2, mark.height - 1);
+    }
+    ctx.restore();
+  }
+
+  // The reader's selection, under the text like a browser's
+  if (selection && selection.rects.length > 0) {
+    ctx.save();
+    ctx.fillStyle = selection.color;
+    ctx.globalAlpha = 0.3;
+    for (const rect of selection.rects) {
+      ctx.fillRect(rect.x - 0.5, rect.y + 1, rect.width + 1, rect.height - 1);
     }
     ctx.restore();
   }

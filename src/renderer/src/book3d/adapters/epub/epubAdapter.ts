@@ -14,11 +14,17 @@ import {
   type PaginatedPage
 } from './epubPaginator';
 import { collectBoxClasses, parseXhtmlToBlocks, type SemanticBlock } from './xhtmlParser';
-import { renderPaginatedPageToCanvas, type PageMarkRect } from './canvasPageRenderer';
+import { renderPaginatedPageToCanvas, type PageMarkRect, type PageSelectionRect } from './canvasPageRenderer';
 import { mathPlainText } from './mathLayout';
 import { normalizeCoachText } from '../../../../../shared/coach';
 
-export type { PageMarkRect };
+export type { PageMarkRect, PageSelectionRect };
+
+/** A caret position in a chapter's whitespace-free text (an offset between characters). */
+export interface TextCaret {
+  spineIndex: number;
+  offset: number;
+}
 
 /** Whitespace-free text of one chapter as laid out, with each character's place on the pages. */
 export interface SpineTextIndex {
@@ -93,6 +99,8 @@ export class EpubAdapter implements BookDocument {
   private chapterDocs = new Map<number, Document>();
   private marksByPage = new Map<number, PageMarkRect[]>();
   private markColor = '#3b6fb6';
+  private selectionByPage = new Map<number, PageSelectionRect[]>();
+  private selectionColor = '#3d7bd9';
   private measureCtx: CanvasRenderingContext2D | null = null;
 
   private constructor(
@@ -177,6 +185,7 @@ export class EpubAdapter implements BookDocument {
     this.spineStartPage = result.spineStartPage;
     this.textIndexCache.clear();
     this.marksByPage.clear();
+    this.selectionByPage.clear();
 
     for (const item of this.metadata.toc) {
       item.pageIndex = this.spineStartPage.get(item.spineIndex) ?? 0;
@@ -297,7 +306,8 @@ export class EpubAdapter implements BookDocument {
       pixelWidth,
       pixelHeight,
       { getImageBitmap: (p) => this.getImageBitmap(p) },
-      { rects: this.marksByPage.get(pageIndex) ?? [], color: this.markColor }
+      { rects: this.marksByPage.get(pageIndex) ?? [], color: this.markColor },
+      { rects: this.selectionByPage.get(pageIndex) ?? [], color: this.selectionColor }
     );
   }
 
@@ -447,7 +457,6 @@ export class EpubAdapter implements BookDocument {
   public findQuoteMarks(spineIndex: number, entries: QuoteEntry[]): { byPage: Map<number, PageMarkRect[]>; missing: number } {
     const byPage = new Map<number, PageMarkRect[]>();
     const index = this.getSpineTextIndex(spineIndex);
-    const margins = getMargins(this.settings.marginPreset);
     let missing = 0;
     for (const entry of entries) {
       const needle = compactText(entry.quote);
@@ -462,39 +471,196 @@ export class EpubAdapter implements BookDocument {
         if (next < 0) break;
         start = next;
       }
-      // One rectangle per printed line the quote touches.
-      let segment: { page: number; line: number; first: SpineTextIndex['positions'][number]; last: SpineTextIndex['positions'][number] } | null = null;
-      const flush = () => {
-        if (!segment) return;
-        const page = this.pages[segment.page];
-        const line = page.lines[segment.line];
-        const leftMargin = segment.page % 2 === 0 ? margins.outer : margins.inner;
-        const xOf = (position: SpineTextIndex['positions'][number], after: boolean) => {
-          const run = line.runs[position.run];
-          return leftMargin + line.indentLeft + run.x + this.measureText(run.text.slice(0, position.char + (after ? 1 : 0)), run.fontString);
-        };
-        const x = xOf(segment.first, false);
-        const rect: PageMarkRect = {
-          cardId: entry.cardId,
-          x,
-          y: line.y,
-          width: Math.max(2, xOf(segment.last, true) - x),
-          height: line.height,
-          baseline: line.y + line.baselineOffset
-        };
-        byPage.set(segment.page, [...(byPage.get(segment.page) ?? []), rect]);
-        segment = null;
-      };
-      for (let i = start; i < start + needle.length; i++) {
-        const position = index.positions[i];
-        if (!position) break;
-        if (segment && (segment.page !== position.page || segment.line !== position.line)) flush();
-        if (!segment) segment = { page: position.page, line: position.line, first: position, last: position };
-        else segment.last = position;
+      for (const [page, rects] of this.rectsForRange(index, start, start + needle.length)) {
+        byPage.set(page, [...(byPage.get(page) ?? []), ...rects.map((rect) => ({ ...rect, cardId: entry.cardId }))]);
       }
-      flush();
     }
     return { byPage, missing };
+  }
+
+  /** Left edge of the text column on a page (the gutter is on the right of left pages). */
+  private leftMarginOf(pageIndex: number): number {
+    const margins = getMargins(this.settings.marginPreset);
+    return pageIndex % 2 === 0 ? margins.outer : margins.inner;
+  }
+
+  /** Where each character of a run starts and ends, in page coordinates. */
+  private charEdges(pageIndex: number, lineIndex: number, runIndex: number): number[] {
+    const line = this.pages[pageIndex].lines[lineIndex];
+    const run = line.runs[runIndex];
+    const left = this.leftMarginOf(pageIndex) + line.indentLeft + run.x;
+    const edges = [left];
+    for (let char = 1; char <= run.text.length; char++) {
+      // A formula is one box: its characters are not drawn one by one.
+      edges.push(run.math ? left + (run.width * char) / run.text.length : left + this.measureText(run.text.slice(0, char), run.fontString));
+    }
+    return edges;
+  }
+
+  /** One rectangle per printed line that the characters [start, end) of a chapter touch, per page. */
+  private rectsForRange(index: SpineTextIndex, start: number, end: number): Map<number, PageSelectionRect[]> {
+    const byPage = new Map<number, PageSelectionRect[]>();
+    type Position = SpineTextIndex['positions'][number];
+    let segment: { first: Position; last: Position } | null = null;
+    const flush = () => {
+      if (!segment) return;
+      const { first, last } = segment;
+      const line = this.pages[first.page].lines[first.line];
+      const x = this.charEdges(first.page, first.line, first.run)[first.char];
+      const right = this.charEdges(last.page, last.line, last.run)[last.char + 1];
+      const rect: PageSelectionRect = {
+        x,
+        y: line.y,
+        width: Math.max(2, right - x),
+        height: line.height,
+        baseline: line.y + line.baselineOffset
+      };
+      byPage.set(first.page, [...(byPage.get(first.page) ?? []), rect]);
+      segment = null;
+    };
+    for (let i = Math.max(0, start); i < Math.min(end, index.positions.length); i++) {
+      const position = index.positions[i];
+      if (segment && (segment.first.page !== position.page || segment.first.line !== position.line)) flush();
+      if (!segment) segment = { first: position, last: position };
+      else segment.last = position;
+    }
+    flush();
+    return byPage;
+  }
+
+  /** Index of the first character at or after (page, line, run, char) in a chapter's text index. */
+  private lowerBound(index: SpineTextIndex, page: number, line: number, run = 0, char = 0): number {
+    let low = 0;
+    let high = index.positions.length;
+    while (low < high) {
+      const mid = (low + high) >> 1;
+      const p = index.positions[mid];
+      const before = p.page !== page ? p.page < page : p.line !== line ? p.line < line : p.run !== run ? p.run < run : p.char < char;
+      if (before) low = mid + 1;
+      else high = mid;
+    }
+    return low;
+  }
+
+  /**
+   * The caret under a point on a page (logical page coordinates). With `nearest`, a point beside
+   * the text (in a margin, between paragraphs) snaps to the closest line, as a drag does; without
+   * it, only a point over the text column counts, which is where a selection may start.
+   */
+  public caretAt(pageIndex: number, x: number, y: number, nearest = false): TextCaret | null {
+    const page = this.pages[pageIndex];
+    if (!page) return null;
+    const index = this.getSpineTextIndex(page.spineIndex);
+    if (page.lines.length === 0) {
+      if (!nearest) return null;
+      return { spineIndex: page.spineIndex, offset: this.lowerBound(index, pageIndex, 0) };
+    }
+    const margins = getMargins(this.settings.marginPreset);
+    const left = this.leftMarginOf(pageIndex);
+    const right = LOGICAL_PAGE_WIDTH - (pageIndex % 2 === 0 ? margins.inner : margins.outer);
+    let lineIndex = -1;
+    let distance = Infinity;
+    page.lines.forEach((line, i) => {
+      const d = y < line.y ? line.y - y : y > line.y + line.height ? y - line.y - line.height : 0;
+      if (d < distance) { distance = d; lineIndex = i; }
+    });
+    if (!nearest && (distance > 10 || x < left - 8 || x > right + 8)) return null;
+    // Above the first line or below the last one: the start or end of the page's text.
+    const lines = page.lines;
+    if (nearest && y < lines[0].y && lineIndex === 0) return { spineIndex: page.spineIndex, offset: this.lowerBound(index, pageIndex, 0) };
+    if (nearest && y > lines[lines.length - 1].y + lines[lines.length - 1].height && lineIndex === lines.length - 1) {
+      return { spineIndex: page.spineIndex, offset: this.lowerBound(index, pageIndex + 1, 0) };
+    }
+    const line = lines[lineIndex];
+    let offset = -1;
+    for (let runIndex = 0; runIndex < line.runs.length && offset < 0; runIndex++) {
+      const run = line.runs[runIndex];
+      if (run.isSpace) continue;
+      const edges = this.charEdges(pageIndex, lineIndex, runIndex);
+      for (let char = 0; char < run.text.length; char++) {
+        if (x < (edges[char] + edges[char + 1]) / 2) {
+          offset = this.lowerBound(index, pageIndex, lineIndex, runIndex, char);
+          break;
+        }
+      }
+    }
+    // Past the last character: the caret goes after it.
+    if (offset < 0) offset = this.lowerBound(index, pageIndex, lineIndex + 1);
+    return { spineIndex: page.spineIndex, offset };
+  }
+
+  /** The characters [start, end) of a chapter as printed: words spaced, paragraphs on their own lines. */
+  public getSpineTextRange(spineIndex: number, start: number, end: number): string {
+    const index = this.getSpineTextIndex(spineIndex);
+    let text = '';
+    let previous: SpineTextIndex['positions'][number] | null = null;
+    for (let i = Math.max(0, start); i < Math.min(end, index.positions.length); i++) {
+      const position = index.positions[i];
+      const line = this.pages[position.page].lines[position.line];
+      const run = line.runs[position.run];
+      const sameRun = previous !== null && previous.page === position.page && previous.line === position.line && previous.run === position.run;
+      if (previous && !sameRun) {
+        const previousLine = this.pages[previous.page].lines[previous.line];
+        if (previousLine !== line) {
+          text += previousLine.anchor.blockIndex !== line.anchor.blockIndex ? '\n' : ' ';
+        } else if (line.runs.slice(previous.run + 1, position.run).some((between) => between.isSpace)) {
+          text += ' ';
+        }
+      }
+      // A formula is written out once, as its plain text.
+      if (run.math) {
+        if (!sameRun) text += mathPlainText(run.math.spec);
+      } else {
+        text += run.text[position.char];
+      }
+      previous = position;
+    }
+    return text.trim();
+  }
+
+  /** The printed text of the paragraph that holds a character of a chapter (for a card's context). */
+  public getBlockTextAt(spineIndex: number, offset: number): string {
+    const index = this.getSpineTextIndex(spineIndex);
+    const at = index.positions[Math.max(0, Math.min(index.positions.length - 1, offset))];
+    if (!at) return '';
+    const block = this.pages[at.page].lines[at.line].anchor.blockIndex;
+    const inBlock = (i: number) => {
+      const p = index.positions[i];
+      return p ? this.pages[p.page].lines[p.line].anchor.blockIndex === block : false;
+    };
+    let first = Math.max(0, Math.min(index.positions.length - 1, offset));
+    let last = first;
+    while (first > 0 && inBlock(first - 1)) first--;
+    while (last + 1 < index.positions.length && inBlock(last + 1)) last++;
+    return this.getSpineTextRange(spineIndex, first, last + 1);
+  }
+
+  /** How many times the characters [start, end) appear earlier in the chapter (0 = this is the first). */
+  public occurrenceBefore(spineIndex: number, start: number, end: number): number {
+    const { text } = this.getSpineTextIndex(spineIndex);
+    const needle = text.slice(start, end);
+    if (!needle) return 0;
+    let count = 0;
+    for (let at = text.indexOf(needle); at >= 0 && at < start; at = text.indexOf(needle, at + 1)) count++;
+    return count;
+  }
+
+  /** The reader's selection, drawn into page textures from now on. Returns the pages whose selection changed. */
+  public setSelection(byPage: Map<number, PageSelectionRect[]>, color: string): number[] {
+    const changed = new Set<number>();
+    const signature = (rects: PageSelectionRect[] | undefined) => (rects ?? []).map((r) => `${Math.round(r.x)}:${Math.round(r.y)}:${Math.round(r.width)}`).join('|');
+    const colorChanged = color !== this.selectionColor;
+    for (const page of new Set([...this.selectionByPage.keys(), ...byPage.keys()])) {
+      if (colorChanged || signature(this.selectionByPage.get(page)) !== signature(byPage.get(page))) changed.add(page);
+    }
+    this.selectionByPage = byPage;
+    this.selectionColor = color;
+    return [...changed];
+  }
+
+  /** Rectangles covering the characters [start, end) of a chapter, per page. */
+  public getRangeRects(spineIndex: number, start: number, end: number): Map<number, PageSelectionRect[]> {
+    return this.rectsForRange(this.getSpineTextIndex(spineIndex), start, end);
   }
 
   /** Marks drawn into page textures from now on. Returns the pages whose marks changed. */

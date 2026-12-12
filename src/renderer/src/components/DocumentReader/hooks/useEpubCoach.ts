@@ -1,11 +1,10 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef } from 'react'
 import type { Contents } from 'epubjs'
-import { COACH_USER_PART, normalizeCoachText, type CoachCard } from '../../../../../shared/coach'
-import { useCoachStore } from '../../../store/useCoachStore'
-import { useChatStore } from '../../../store/useChatStore'
+import { normalizeCoachText, type CoachCard } from '../../../../../shared/coach'
 import { attachCoachHover, coachMarkColor, coachQuoteBlock, selectionOccurrence, setCoachMarks } from '../utils/epubCoachMarks'
 import { sourceAnchor } from '../utils/epubCommentaryAnchors'
 import { useCoachCore, type UpcomingChapter } from './useCoachCore'
+import { useSelectionCard } from './useSelectionCard'
 
 interface Section { contents: Contents; chapterHref: string }
 interface Options {
@@ -78,17 +77,13 @@ export function useEpubCoach({ documentId, bookTitle, chapterHref, chapterLabel,
     }
   }, [onMarkHover, sections])
 
+  const { createCard, pendingCard, closePending } = useSelectionCard({ documentId, bookTitle, chapterLabel, currentLocation, showCard, hide })
   /** "코치 카드" in the selection menu: ask the coach for a card about the selected text. */
-  const [pendingCard, setPendingCard] = useState<{ rect: DOMRect; text: string; error?: string } | null>(null)
-  const pendingRun = useRef(0)
   const createCardFromSelection = useCallback(async (contents: Contents, selectedText: string, rect: DOMRect, cfiRange?: string) => {
     // Saved under the chapter being read, so it is listed in the coach tab with that chapter's cards.
     const section = sections.find(item => item.contents === contents) ?? currentSection
     const chapterHrefForCard = chapter ?? section?.chapterHref
     if (!chapterHrefForCard) return
-    const run = ++pendingRun.current
-    hide()
-    setPendingCard({ rect, text: selectedText })
     // Remember where the selection is: the same words often appear earlier in the chapter (a title,
     // a heading, an earlier mention), and the card must be marked here, not at the first match.
     const range = selectedRange(contents, cfiRange)
@@ -96,22 +91,11 @@ export function useEpubCoach({ documentId, bookTitle, chapterHref, chapterLabel,
     const quote = selectedText.replace(/\s+/g, ' ').trim().slice(0, 300)
     const { occurrence, block } = contents.document ? selectionOccurrence(contents.document, quote, range) : { occurrence: 0, block: null }
     const sectionHref = section?.chapterHref.split('#')[0]
-    try {
-      const { deck, card } = await window.api.coach.createSelectionCard({
-        documentId, chapterHref: chapterHrefForCard, bookTitle, chapterTitle: chapterLabel ?? '', selectedText,
-        paragraph: normalizeCoachText(block?.textContent ?? '').slice(0, 3000), chatModel: useChatStore.getState().selectedModel || 'codex:default',
-        ...(sectionHref ? { at: { href: sectionHref, occurrence } } : {})
-      })
-      useCoachStore.getState().applyDeckUpdate({ documentId, chapterHref: deck.chapterHref, part: COACH_USER_PART, status: 'ready', deck })
-      if (run !== pendingRun.current) return
-      setPendingCard(null)
-      showCard(card, deck, rect)
-    } catch (error) {
-      if (run === pendingRun.current) setPendingCard({ rect, text: selectedText, error: error instanceof Error ? error.message : String(error) })
-    }
-  }, [bookTitle, chapter, chapterLabel, currentSection, documentId, hide, sections, showCard])
-  const closePending = useCallback(() => { pendingRun.current += 1; setPendingCard(null) }, [])
-  useEffect(() => { if (pendingCard?.error) closePending() }, [currentLocation]) // eslint-disable-line react-hooks/exhaustive-deps
+    await createCard({
+      chapterHref: chapterHrefForCard, selectedText, paragraph: block?.textContent ?? '', rect,
+      ...(sectionHref ? { at: { href: sectionHref, occurrence } } : {})
+    })
+  }, [chapter, createCard, currentSection, sections])
 
   return {
     hovered: core.hovered, cardRef: core.cardRef, recordMiss: core.recordMiss, hoverHandlers: core.hoverHandlers,

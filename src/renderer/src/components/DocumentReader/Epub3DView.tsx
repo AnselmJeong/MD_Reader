@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { isReaderInteractionBlocked } from '../../lib/readerInteraction'
 import { normalizeCoachText, type CoachCard } from '../../../../shared/coach'
-import { EpubAdapter } from '../../book3d/adapters/epub/epubAdapter'
+import { compactText, EpubAdapter, type TextCaret } from '../../book3d/adapters/epub/epubAdapter'
 import { LOGICAL_PAGE_HEIGHT, LOGICAL_PAGE_WIDTH } from '../../book3d/adapters/epub/epubPaginator'
 import { BookStage } from '../../book3d/stage/bookStage'
-import { GestureController } from '../../book3d/ui/gestureController'
+import { GestureController, type TextSelectionGesture } from '../../book3d/ui/gestureController'
 import type { DisplaySettings, ThemeMode, TocItem, TypographySettings } from '../../book3d/types/book'
 import { useDocumentStore, type EpubDocumentTab } from '../../store/useDocumentStore'
 import { useSettingsStore } from '../../store/useSettingsStore'
@@ -12,16 +12,18 @@ import { useUIStore } from '../../store/useUIStore'
 import { useCoachStore } from '../../store/useCoachStore'
 import { ReadingPaneFooter, ReadingPaneHeader, ReadingSensesPanel } from './ReadingChrome'
 import { CoachIntakeDialog } from './CoachIntakeDialog'
-import { CoachHoverCard } from './CoachCard'
+import { CoachHoverCard, CoachPendingCard } from './CoachCard'
 import { CoachRail } from './CoachRail'
 import { useCoachCore, type CoachHoverHit } from './hooks/useCoachCore'
-import { coachQuoteBlock } from './utils/epubCoachMarks'
+import { useSelectionCard } from './hooks/useSelectionCard'
+import { TextSelectionMenu } from './TextSelectionMenu'
+import { coachQuoteBlock, selectionOccurrence } from './utils/epubCoachMarks'
 import { sourceAnchor } from './utils/epubCommentaryAnchors'
 import { cfiForCompactOffset, chapterTextIndex, compactOffsetOfCfi, mapCompactOffset } from './utils/epub3dPositions'
 
 // The 3D view is for relaxed reading: pages turn like a hardcover book and coach cards appear over
-// it, but there is no selection, highlighting, notes or search. Those stay in 2D, and switching
-// keeps the reading position.
+// it. Text can be selected (a drag that starts on the text) for Ask AI, a coach card or a copy;
+// highlighting, notes and search stay in 2D, and switching keeps the reading position.
 
 const DISPLAY: Omit<DisplaySettings, 'theme'> = {
   curvature: 0.65,
@@ -67,6 +69,13 @@ async function waitForFont(family: string, size: number, text = 'Aa가'): Promis
   await Promise.race([load, timeout])
 }
 
+/** The reader's selection, a browser-like blue, a little deeper for the lit page. */
+function selectionColor3D(theme: string): string {
+  if (theme === 'dark') return '#5b8ff0'
+  if (theme === 'sepia') return '#3a6cc0'
+  return '#2f6fdc'
+}
+
 /** Same blue-teal family as the 2D coach marks, but deeper: the 3D page is lit and tone-mapped, which washes colours out. */
 function coachMarkColor3D(theme: string): string {
   if (theme === 'dark') return 'oklch(0.8 0.13 215)'
@@ -84,6 +93,20 @@ interface PageInfo {
 }
 
 interface MarkHit { cardId: string; page: number; x: number; y: number; width: number; height: number }
+
+/** Characters [start, end) of one chapter's whitespace-free text (see `EpubAdapter.getSpineTextIndex`). */
+interface TextRange3D { spineIndex: number; start: number; end: number }
+
+/** A finished selection, with what the selection menu and a coach card need. */
+interface Selection3D extends TextRange3D {
+  text: string
+  rect: DOMRect
+  paragraph: string
+  occurrence: number
+}
+
+const sameRange = (a: TextRange3D | null, b: TextRange3D | null) =>
+  a === b || Boolean(a && b && a.spineIndex === b.spineIndex && a.start === b.start && a.end === b.end)
 
 export function Epub3DView({ tab }: { tab: EpubDocumentTab }) {
   const hostRef = useRef<HTMLDivElement>(null)
@@ -144,6 +167,8 @@ export function Epub3DView({ tab }: { tab: EpubDocumentTab }) {
 
   // ─── Mount: stage, gestures, book ───
   const hoverHitRef = useRef<(clientX: number, clientY: number) => MarkHit | null>(() => null)
+  const tapBlockedRef = useRef<(event: PointerEvent) => boolean>(() => false)
+  const selectionGestureRef = useRef<TextSelectionGesture>({ canStart: () => false, update: () => {}, end: () => {} })
   useEffect(() => {
     const host = hostRef.current
     if (!host) return
@@ -154,7 +179,12 @@ export function Epub3DView({ tab }: { tab: EpubDocumentTab }) {
     })
     stageRef.current = stage
     const gestures = new GestureController(stage, {
-      isTapBlocked: (event) => hoverHitRef.current(event.clientX, event.clientY) != null
+      isTapBlocked: (event) => tapBlockedRef.current(event),
+      selection: {
+        canStart: (event) => selectionGestureRef.current.canStart(event),
+        update: (start, event) => selectionGestureRef.current.update(start, event),
+        end: (event) => selectionGestureRef.current.end(event)
+      }
     })
     const fitLayout = () => {
       const width = host.clientWidth
@@ -178,6 +208,7 @@ export function Epub3DView({ tab }: { tab: EpubDocumentTab }) {
         adapterRef.current = adapter
         // For smoke tests: lets a test read the layout and draw pages without the 3D scene.
         ;(window as unknown as { __mdReader3dAdapter?: EpubAdapter }).__mdReader3dAdapter = adapter
+        ;(window as unknown as { __mdReader3dStage?: BookStage }).__mdReader3dStage = stage
         setTitle(adapter.metadata.title || tab.fileName.replace(/\.[^.]+$/, ''))
         setToc([...adapter.metadata.toc])
         const page = initialPage(adapter)
@@ -331,6 +362,27 @@ export function Epub3DView({ tab }: { tab: EpubDocumentTab }) {
     currentLocation: `3d:${leftPage}:${layoutVersion}`, chapterText, extraChapters: visibleHrefs, atChapterEnd, resolveCard, loadUpcomingChapters
   })
   const { buildMarkEntries, onMarkHover } = coach
+  const selectionCard = useSelectionCard({
+    documentId: tab.documentHash, bookTitle: title, chapterLabel, currentLocation: `3d:${leftPage}:${layoutVersion}`, showCard: coach.showCard, hide: coach.hide
+  })
+
+  // Pages whose textures need drawing again (marks or the selection changed). One redraw runs at a
+  // time: two at once on the same page canvas would mix their pictures.
+  const repaintRef = useRef({ running: false, pending: new Set<number>() })
+  const repaint = useCallback((pages: number[]) => {
+    const state = repaintRef.current
+    for (const page of pages) state.pending.add(page)
+    if (state.running) return
+    const next = () => {
+      const stage = stageRef.current
+      const batch = [...state.pending]
+      state.pending.clear()
+      if (!stage || batch.length === 0) { state.running = false; return }
+      state.running = true
+      stage.repaintPages(batch).catch(cause => console.error('[3D] Failed to redraw pages:', cause)).finally(next)
+    }
+    next()
+  }, [])
 
   // Underlines are drawn into the page textures of the chapters on screen.
   useEffect(() => {
@@ -351,8 +403,169 @@ export function Epub3DView({ tab }: { tab: EpubDocumentTab }) {
     })
     if (missing > 0) console.info(`[Coach 3D] ${missing} of ${total} marked quotes were not found in the 3D layout and are not underlined.`)
     const changed = current.setMarks(byPage, coachMarkColor3D(theme))
-    if (changed.length) stage.repaintPages(changed)
-  }, [buildMarkEntries, info.spines, layoutVersion, spineItems, status, theme, visibleHrefs])
+    if (changed.length) repaint(changed)
+  }, [buildMarkEntries, info.spines, layoutVersion, repaint, spineItems, status, theme, visibleHrefs])
+
+  // ─── Selection: a drag that starts on the text selects it, as in 2D ───
+  /** The caret under a screen point on the open pages (see `EpubAdapter.caretAt`). */
+  const caretAt = useCallback((clientX: number, clientY: number, nearest: boolean): TextCaret | null => {
+    const stage = stageRef.current
+    const current = adapterRef.current
+    if (!stage || !current) return null
+    const pick = stage.pickPage(clientX, clientY)
+    if (!pick) return null
+    return current.caretAt(pick.pageIndex, pick.u * LOGICAL_PAGE_WIDTH, (1 - pick.v) * LOGICAL_PAGE_HEIGHT, nearest)
+  }, [])
+
+  const [selection, setSelection] = useState<Selection3D | null>(null)
+  const selectionRef = useRef<Selection3D | null>(null)
+  selectionRef.current = selection
+  /** What is painted on the pages now (follows the drag before the selection is finished). */
+  const paintedRef = useRef<TextRange3D | null>(null)
+  const paintSelection = useCallback((range: TextRange3D | null) => {
+    const current = adapterRef.current
+    if (!current || sameRange(paintedRef.current, range)) return
+    paintedRef.current = range
+    const byPage = range ? current.getRangeRects(range.spineIndex, range.start, range.end) : new Map()
+    const changed = current.setSelection(byPage, selectionColor3D(themeRef.current))
+    if (changed.length) repaint(changed)
+  }, [repaint])
+  const clearSelection = useCallback(() => {
+    paintSelection(null)
+    setSelection(null)
+  }, [paintSelection])
+
+  /** Screen box around a range on the open pages, for the menu and the coach card. */
+  const rangeClientRect = useCallback((range: TextRange3D): DOMRect | null => {
+    const stage = stageRef.current
+    const current = adapterRef.current
+    if (!stage || !current) return null
+    const points: Array<{ x: number; y: number }> = []
+    for (const [page, rects] of current.getRangeRects(range.spineIndex, range.start, range.end)) {
+      for (const rect of rects) {
+        for (const [x, y] of [[rect.x, rect.y], [rect.x + rect.width, rect.y], [rect.x, rect.y + rect.height], [rect.x + rect.width, rect.y + rect.height]]) {
+          const point = stage.pagePointToClient(page, x / LOGICAL_PAGE_WIDTH, 1 - y / LOGICAL_PAGE_HEIGHT)
+          if (point) points.push(point)
+        }
+      }
+    }
+    if (!points.length) return null
+    const left = Math.min(...points.map(point => point.x))
+    const top = Math.min(...points.map(point => point.y))
+    const right = Math.max(...points.map(point => point.x))
+    const bottom = Math.max(...points.map(point => point.y))
+    return new DOMRect(left, top, right - left, bottom - top)
+  }, [])
+
+  /**
+   * The finished selection: its words as the chapter's own XHTML has them (so spacing is the
+   * book's, and the card is placed the way 2D places it), or as printed if the two differ there.
+   */
+  const finishSelection = useCallback((range: TextRange3D): Selection3D | null => {
+    const current = adapterRef.current
+    const rect = rangeClientRect(range)
+    if (!current || !rect || range.end <= range.start) return null
+    const printed = current.getSpineTextIndex(range.spineIndex).text
+    const needle = printed.slice(range.start, range.end)
+    const doc = current.getChapterDocument(range.spineIndex)
+    if (doc?.body) {
+      const index = chapterTextIndex(doc)
+      const start = mapCompactOffset(printed, index.text, range.start)
+      const first = index.positions[start]
+      const last = index.positions[start + needle.length - 1]
+      if (first && last && index.text.slice(start, start + needle.length) === needle) {
+        const domRange = doc.createRange()
+        domRange.setStart(first.node, first.offset)
+        domRange.setEnd(last.node, last.offset + 1)
+        const text = domRange.toString().replace(/\s+/g, ' ').trim()
+        // Same 300-character cut as the card's quote, so the count matches what is marked later.
+        const { occurrence, block } = selectionOccurrence(doc, text.slice(0, 300), domRange)
+        if (text) return { ...range, text, rect, paragraph: block?.textContent ?? current.getBlockTextAt(range.spineIndex, range.start), occurrence }
+      }
+    }
+    const text = current.getSpineTextRange(range.spineIndex, range.start, range.end).replace(/[ \t]+/g, ' ').trim()
+    if (!text) return null
+    const quoteLength = compactText(text.replace(/\s+/g, ' ').slice(0, 300)).length
+    return {
+      ...range, text: text.replace(/\s+/g, ' '), rect,
+      paragraph: current.getBlockTextAt(range.spineIndex, range.start),
+      occurrence: current.occurrenceBefore(range.spineIndex, range.start, range.start + quoteLength)
+    }
+  }, [rangeClientRect])
+
+  // The drag itself: the press point is the anchor, the pointer the other end. Only one chapter is
+  // selected: past its end (or start) on the open pages, the selection stops there.
+  const dragRef = useRef<{ anchor: TextCaret; range: TextRange3D | null; frame: number; last: PointerEvent | null } | null>(null)
+  const rangeTo = useCallback((anchor: TextCaret, clientX: number, clientY: number, previous: TextRange3D | null): TextRange3D | null => {
+    const current = adapterRef.current
+    const focus = caretAt(clientX, clientY, true)
+    if (!current || !focus) return previous
+    const offset = focus.spineIndex === anchor.spineIndex
+      ? focus.offset
+      : focus.spineIndex > anchor.spineIndex ? current.getSpineTextIndex(anchor.spineIndex).text.length : 0
+    return { spineIndex: anchor.spineIndex, start: Math.min(anchor.offset, offset), end: Math.max(anchor.offset, offset) }
+  }, [caretAt])
+
+  selectionGestureRef.current = {
+    canStart: (event) => status === 'ready' && caretAt(event.clientX, event.clientY, false) != null,
+    update: (start, event) => {
+      let drag = dragRef.current
+      if (!drag) {
+        const anchor = caretAt(start.clientX, start.clientY, true)
+        if (!anchor) return
+        drag = { anchor, range: null, frame: 0, last: null }
+        dragRef.current = drag
+        setSelection(null)
+        coach.hide()
+      }
+      drag.last = event
+      if (drag.frame) return
+      drag.frame = requestAnimationFrame(() => {
+        const live = dragRef.current
+        if (!live) return
+        live.frame = 0
+        if (!live.last) return
+        live.range = rangeTo(live.anchor, live.last.clientX, live.last.clientY, live.range)
+        paintSelection(live.range && live.range.end > live.range.start ? live.range : null)
+      })
+    },
+    end: (event) => {
+      const drag = dragRef.current
+      dragRef.current = null
+      if (!drag) return
+      if (drag.frame) cancelAnimationFrame(drag.frame)
+      const range = event ? rangeTo(drag.anchor, event.clientX, event.clientY, drag.range) : null
+      const finished = range && range.end > range.start ? finishSelection(range) : null
+      paintSelection(finished)
+      setSelection(finished)
+    }
+  }
+
+  // A tap with text selected only clears the selection; a tap on an underline opens its card.
+  tapBlockedRef.current = (event) => {
+    if (selectionRef.current || paintedRef.current) {
+      clearSelection()
+      return true
+    }
+    return hoverHitRef.current(event.clientX, event.clientY) != null
+  }
+
+  // The selection belongs to the pages it was made on: turning, relayout and theme changes drop it.
+  // (A relayout also clears what the adapter had painted.)
+  useEffect(() => { paintedRef.current = null; setSelection(null) }, [layoutVersion])
+  useEffect(() => { clearSelection() }, [info.page, theme]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // A press anywhere else (the chat, the toolbar) closes the menu, as in 2D.
+  useEffect(() => {
+    if (!selection) return
+    const handlePointerDown = (event: PointerEvent) => {
+      const target = event.target as HTMLElement | null
+      if (target?.closest('[data-selection-menu="true"]') || target === stageRef.current?.getDomElement()) return
+      clearSelection()
+    }
+    document.addEventListener('pointerdown', handlePointerDown, true)
+    return () => document.removeEventListener('pointerdown', handlePointerDown, true)
+  }, [clearSelection, selection])
 
   // Hover: the pointer is raycast onto the open pages and compared with the underlines.
   const markAt = useCallback((clientX: number, clientY: number): MarkHit | null => {
@@ -381,7 +594,7 @@ export function Epub3DView({ tab }: { tab: EpubDocumentTab }) {
       const stage = stageRef.current
       if (!event || !stage || event.buttons !== 0) return
       const hit = markAt(event.clientX, event.clientY)
-      host.style.cursor = hit ? 'help' : ''
+      host.style.cursor = hit ? 'help' : caretAt(event.clientX, event.clientY, false) ? 'text' : ''
       if (!hit) {
         if (current !== null) { current = null; report(null) }
         return
@@ -413,7 +626,7 @@ export function Epub3DView({ tab }: { tab: EpubDocumentTab }) {
       host.removeEventListener('pointermove', move)
       host.removeEventListener('pointerleave', leave)
     }
-  }, [markAt, onMarkHover, status])
+  }, [caretAt, markAt, onMarkHover, status])
 
   // ─── Keys: page turns only (2D keeps its own shortcuts) ───
   useEffect(() => {
@@ -423,6 +636,17 @@ export function Epub3DView({ tab }: { tab: EpubDocumentTab }) {
       if (event.defaultPrevented || target?.closest('input, textarea, select, [contenteditable="true"], [data-commentary-ui]')) return
       const stage = stageRef.current
       if (!stage) return
+      const selected = selectionRef.current
+      if (selected && event.key === 'Escape') {
+        event.preventDefault()
+        clearSelection()
+        return
+      }
+      if (selected && (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'c' && !window.getSelection()?.toString()) {
+        event.preventDefault()
+        void navigator.clipboard.writeText(selected.text).catch(cause => console.error('[3D] Failed to copy selection:', cause))
+        return
+      }
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'f') {
         event.preventDefault()
         showToast('검색은 2D 보기에서 할 수 있습니다.')
@@ -435,7 +659,7 @@ export function Epub3DView({ tab }: { tab: EpubDocumentTab }) {
     }
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [showToast])
+  }, [clearSelection, showToast])
 
   // Search lives in 2D; a search opened from elsewhere is closed here with a short note.
   useEffect(() => {
@@ -498,14 +722,33 @@ export function Epub3DView({ tab }: { tab: EpubDocumentTab }) {
       <button onClick={() => stageRef.current?.prevPage()} className="epub-page-button epub-page-button-left" title="Previous page">‹</button>
       <button onClick={() => stageRef.current?.nextPage()} className="epub-page-button epub-page-button-right" title="Next page">›</button>
       <div className="epub-view-controls ui-text">
-        <button onClick={() => setEpubViewMode('2d')} title="2D 보기로 돌아가기 (선택, 하이라이트, 주석, 검색)">2D로</button>
+        <button onClick={() => setEpubViewMode('2d')} title="2D 보기로 돌아가기 (하이라이트, 주석, 검색)">2D로</button>
         <button onClick={() => useCoachStore.getState().setIntakeOpen(true)} aria-pressed={coachEnabled} className={coachEnabled ? 'active' : ''} title="독서 코치 설정">코치</button>
       </div>
       <ReadingPaneFooter progress={progress} detail={pageLabel} />
       <ReadingSensesPanel />
 
+      {selection && (
+        <TextSelectionMenu
+          key={`${selection.spineIndex}:${selection.start}:${selection.end}`}
+          rect={selection.rect}
+          selectedText={selection.text}
+          onClose={clearSelection}
+          onAsk={() => coach.recordMiss(selection.text)}
+          onCoachCard={() => {
+            const href = spineItems[selection.spineIndex]?.href
+            const forChapter = chapterHref ?? href
+            if (!forChapter) return
+            void selectionCard.createCard({
+              chapterHref: forChapter, selectedText: selection.text, paragraph: selection.paragraph, rect: selection.rect,
+              ...(href ? { at: { href, occurrence: selection.occurrence } } : {})
+            })
+          }}
+        />
+      )}
       <CoachIntakeDialog />
       <CoachRail visibleText={visibleText} atChapterEnd={atChapterEnd} />
+      {selectionCard.pendingCard && !coach.hovered && <CoachPendingCard {...selectionCard.pendingCard} onClose={selectionCard.closePending} />}
       {coach.hovered && (
         <CoachHoverCard key={coach.hovered.card.id} card={coach.hovered.card} deck={coach.hovered.deck} rect={coach.hovered.rect}
           cardRef={coach.cardRef} {...coach.hoverHandlers} />

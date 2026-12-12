@@ -21,7 +21,8 @@ const highlightChoices: Array<{
 interface TextSelectionMenuProps {
   rect: DOMRect
   selectedText: string
-  onHighlight: (style: EpubAnnotationStyle) => void
+  /** Left out where highlights cannot be kept (the 3D view): the Highlight button is hidden. */
+  onHighlight?: (style: EpubAnnotationStyle) => void
   onClose: () => void
   onAnnotate?: () => void
   /** Called when the selection is sent to the AI (the coach records a "missed" passage). */
@@ -85,7 +86,7 @@ export function TextSelectionMenu({ rect, selectedText, onHighlight, onClose, on
   }
 
   const handleHighlight = (style: EpubAnnotationStyle) => {
-    onHighlight(style)
+    onHighlight?.(style)
     closeMenu()
   }
 
@@ -150,41 +151,45 @@ export function TextSelectionMenu({ rect, selectedText, onHighlight, onClose, on
         <svg className={iconClass} viewBox="0 0 16 16" aria-hidden="true"><path className="icon-stroke" d="M4 4h8M4 8h8M4 12h8" /></svg>
         Summarize
       </button>
-      <div className="h-4 w-px bg-white/10" />
-      <div className="relative flex">
-        <button
-          onClick={() => setShowHighlightChoices((current) => !current)}
-          className={itemClass}
-        >
-          <svg className={iconClass} viewBox="0 0 16 16" aria-hidden="true"><path className="icon-stroke" d="M3 11.5l4.5-9 5.5 5.5-9 4.5zM8.5 3.5l4 4" /></svg>
-          Highlight
-        </button>
-        {showHighlightChoices && (
-          <div
-            className="selection-highlight-popover absolute left-1/2 top-[calc(100%+10px)] flex -translate-x-1/2 items-center gap-1 rounded-md border px-1.5 py-1.5"
-            style={{
-              background: 'var(--selection-menu-bg)',
-              borderColor: 'var(--selection-menu-hair)',
-              boxShadow: 'var(--shadow-md)'
-            }}
-          >
-            {highlightChoices.map((choice) => (
-              <button
-                key={choice.style}
-                onClick={() => handleHighlight(choice.style)}
-                className="selection-highlight-swatch"
-                title={choice.label}
-                aria-label={choice.label}
+      {onHighlight && (
+        <>
+          <div className="h-4 w-px bg-white/10" />
+          <div className="relative flex">
+            <button
+              onClick={() => setShowHighlightChoices((current) => !current)}
+              className={itemClass}
+            >
+              <svg className={iconClass} viewBox="0 0 16 16" aria-hidden="true"><path className="icon-stroke" d="M3 11.5l4.5-9 5.5 5.5-9 4.5zM8.5 3.5l4 4" /></svg>
+              Highlight
+            </button>
+            {showHighlightChoices && (
+              <div
+                className="selection-highlight-popover absolute left-1/2 top-[calc(100%+10px)] flex -translate-x-1/2 items-center gap-1 rounded-md border px-1.5 py-1.5"
+                style={{
+                  background: 'var(--selection-menu-bg)',
+                  borderColor: 'var(--selection-menu-hair)',
+                  boxShadow: 'var(--shadow-md)'
+                }}
               >
-                <span
-                  className={choice.underline ? 'selection-highlight-underline' : 'selection-highlight-fill'}
-                  style={choice.underline ? { borderBottomColor: choice.swatch } : { background: choice.swatch }}
-                />
-              </button>
-            ))}
+                {highlightChoices.map((choice) => (
+                  <button
+                    key={choice.style}
+                    onClick={() => handleHighlight(choice.style)}
+                    className="selection-highlight-swatch"
+                    title={choice.label}
+                    aria-label={choice.label}
+                  >
+                    <span
+                      className={choice.underline ? 'selection-highlight-underline' : 'selection-highlight-fill'}
+                      style={choice.underline ? { borderBottomColor: choice.swatch } : { background: choice.swatch }}
+                    />
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
-        )}
-      </div>
+        </>
+      )}
       <div className="h-4 w-px bg-white/10" />
       <button
         onClick={handleCopy}
