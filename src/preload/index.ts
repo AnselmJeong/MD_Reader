@@ -413,7 +413,7 @@ const api: ElectronAPI = {
     getMemoryLinks: (request) => ipcRenderer.invoke('coach:memory-links', request),
     openedCards: (documentId, chapterHref) => ipcRenderer.invoke('coach:opened', documentId, chapterHref),
     addReviews: (request) => ipcRenderer.invoke('coach:reviews:add', request),
-    dueReviews: (documentId?: string) => ipcRenderer.invoke('coach:reviews:due', documentId),
+    dueReviews: (book) => ipcRenderer.invoke('coach:reviews:due', book),
     answerReview: (id, remembered) => ipcRenderer.invoke('coach:reviews:answer', id, remembered),
     onDeck: (callback) => {
       const handler = (_event: IpcRendererEvent, update: CoachDeckUpdate) => callback(update)

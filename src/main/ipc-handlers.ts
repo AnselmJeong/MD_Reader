@@ -134,7 +134,7 @@ export function registerIpcHandlers(): void {
   ipcMain.handle('coach:memory-links', (_event, request: CoachLinksRequest) => getCoachMemoryLinks(request))
   ipcMain.handle('coach:opened', (_event, documentId: string, chapterHref: string) => getOpenedCards(documentId, chapterHref))
   ipcMain.handle('coach:reviews:add', (_event, request: CoachReviewRequest) => addCoachReviews(request))
-  ipcMain.handle('coach:reviews:due', (_event, documentId?: string) => getDueCoachReviews(documentId))
+  ipcMain.handle('coach:reviews:due', (_event, book: { documentId?: unknown; bookTitle?: unknown }) => getDueCoachReviews(book))
   ipcMain.handle('coach:reviews:answer', (_event, id: string, remembered: boolean) => answerCoachReview(id, remembered))
   ipcMain.handle('commentary:export', async (_event, filePath: string, documentId: string) => {
     const result = await dialog.showSaveDialog({ title: '주석을 포함한 EPUB 저장', defaultPath: commentaryExportPath(filePath), filters: [{ name: 'Quarto', extensions: ['qmd'] },

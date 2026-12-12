@@ -576,10 +576,12 @@ export function addCoachReviews(request: CoachReviewRequest): number {
   })))
   return insertReviews(items)
 }
-export function getDueCoachReviews(documentId?: string | null) {
-  if (documentId === undefined || documentId === null) return readDueReviews(Date.now())
-  validateDocumentId(documentId)
-  return readDueReviews(Date.now(), 20, documentId)
+/** Only the open book's questions: same file (document id) or a re-saved copy of it (same title). */
+export function getDueCoachReviews(book?: { documentId?: unknown; bookTitle?: unknown }): CoachReviewItem[] {
+  const documentId = typeof book?.documentId === 'string' ? book.documentId : ''
+  const bookTitle = typeof book?.bookTitle === 'string' ? book.bookTitle.trim() : ''
+  if (!documentId) return []
+  return readDueReviews(Date.now(), { documentId, bookTitle })
 }
 export function answerCoachReview(id: string, remembered: boolean): CoachReviewItem | null {
   const item = typeof id === 'string' ? readReview(id) : null

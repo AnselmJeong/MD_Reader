@@ -207,12 +207,9 @@ export function insertReviews(items: CoachReviewItem[]): number {
   database().transaction(() => { for (const item of items) added += insert.run({ ...item, recap: JSON.stringify(item.recap) }).changes })()
   return added
 }
-/** Due questions, only this book's when a documentId is given. */
-export function readDueReviews(now: number, limit = 20, documentId?: string): CoachReviewItem[] {
-  const rows = documentId
-    ? database().prepare('SELECT * FROM coach_reviews WHERE due_at <= ? AND document_id = ? ORDER BY due_at LIMIT ?').all(now, documentId, limit)
-    : database().prepare('SELECT * FROM coach_reviews WHERE due_at <= ? ORDER BY due_at LIMIT ?').all(now, limit)
-  return (rows as ReviewRow[]).map(reviewFromRow)
+export function readDueReviews(now: number, book: { documentId: string; bookTitle: string }, limit = 20): CoachReviewItem[] {
+  return (database().prepare("SELECT * FROM coach_reviews WHERE due_at <= ? AND (document_id = ? OR (? <> '' AND book_title = ?)) ORDER BY due_at LIMIT ?")
+    .all(now, book.documentId, book.bookTitle, book.bookTitle, limit) as ReviewRow[]).map(reviewFromRow)
 }
 export function readReview(id: string): CoachReviewItem | null {
   const row = database().prepare('SELECT * FROM coach_reviews WHERE id = ?').get(id) as ReviewRow | undefined

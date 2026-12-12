@@ -117,10 +117,10 @@ export const useCoachStore = create<CoachState>((set, get) => ({
     } catch (error) { console.error('[Coach] Failed to load memory links:', error) }
   },
   loadReviews: async () => {
-    // The open book's questions only; another book's questions come up when that book is open.
-    const documentId = get().documentId
+    const { documentId, bookTitle } = get()
+    if (!documentId) { set({ reviews: [] }); return }
     try {
-      const reviews = await window.api.coach.dueReviews(documentId ?? undefined)
+      const reviews = await window.api.coach.dueReviews({ documentId, bookTitle })
       if (get().documentId === documentId) set({ reviews })
     } catch { /* keep the last list */ }
   },
