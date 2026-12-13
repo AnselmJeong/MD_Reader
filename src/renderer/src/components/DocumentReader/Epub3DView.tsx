@@ -17,6 +17,8 @@ import { CoachRail } from './CoachRail'
 import { useCoachCore, type CoachHoverHit } from './hooks/useCoachCore'
 import { useSelectionCard } from './hooks/useSelectionCard'
 import { TextSelectionMenu } from './TextSelectionMenu'
+import { ImageDialog } from './EpubImageViewer'
+import type { EpubImage } from './utils/epubImages'
 import { coachQuoteBlock, selectionOccurrence } from './utils/epubCoachMarks'
 import { sourceAnchor } from './utils/epubCommentaryAnchors'
 import { cfiForCompactOffset, chapterTextIndex, compactOffsetOfCfi, mapCompactOffset } from './utils/epub3dPositions'
@@ -541,13 +543,37 @@ export function Epub3DView({ tab }: { tab: EpubDocumentTab }) {
     }
   }
 
-  // A tap with text selected only clears the selection; a tap on an underline opens its card.
+  // A figure on the open pages, under a client point: tapped, it opens enlarged as in 2D.
+  const imageAt = useCallback((clientX: number, clientY: number): EpubImage | null => {
+    const stage = stageRef.current
+    const current = adapterRef.current
+    const host = hostRef.current
+    if (!stage || !current || !host) return null
+    const pick = stage.pickPage(clientX, clientY)
+    if (!pick) return null
+    const hit = current.getImageAt(pick.pageIndex, pick.u * LOGICAL_PAGE_WIDTH, (1 - pick.v) * LOGICAL_PAGE_HEIGHT)
+    const src = hit ? current.getImageUrl(hit.imagePath) : null
+    if (!hit || !src) return null
+    return { src, label: (hit.caption || '그림').replace(/\s+/g, ' ').trim(), trigger: host }
+  }, [])
+  const [zoomedImage, setZoomedImage] = useState<EpubImage | null>(null)
+  const closeZoomedImage = useCallback(() => setZoomedImage(null), [])
+
+  // A tap with text selected only clears the selection; a tap on an underline opens its card;
+  // a tap on a figure opens it enlarged. Anywhere else on the pages, a tap turns the page.
   tapBlockedRef.current = (event) => {
     if (selectionRef.current || paintedRef.current) {
       clearSelection()
       return true
     }
-    return hoverHitRef.current(event.clientX, event.clientY) != null
+    if (hoverHitRef.current(event.clientX, event.clientY) != null) return true
+    const image = imageAt(event.clientX, event.clientY)
+    if (image) {
+      coach.hide()
+      setZoomedImage(image)
+      return true
+    }
+    return false
   }
 
   // The selection belongs to the pages it was made on: turning, relayout and theme changes drop it.
@@ -594,7 +620,7 @@ export function Epub3DView({ tab }: { tab: EpubDocumentTab }) {
       const stage = stageRef.current
       if (!event || !stage || event.buttons !== 0) return
       const hit = markAt(event.clientX, event.clientY)
-      host.style.cursor = hit ? 'help' : caretAt(event.clientX, event.clientY, false) ? 'text' : ''
+      host.style.cursor = hit ? 'help' : caretAt(event.clientX, event.clientY, false) ? 'text' : imageAt(event.clientX, event.clientY) ? 'zoom-in' : ''
       if (!hit) {
         if (current !== null) { current = null; report(null) }
         return
@@ -626,7 +652,7 @@ export function Epub3DView({ tab }: { tab: EpubDocumentTab }) {
       host.removeEventListener('pointermove', move)
       host.removeEventListener('pointerleave', leave)
     }
-  }, [caretAt, markAt, onMarkHover, status])
+  }, [caretAt, imageAt, markAt, onMarkHover, status])
 
   // ─── Keys: page turns only (2D keeps its own shortcuts) ───
   useEffect(() => {
@@ -746,6 +772,7 @@ export function Epub3DView({ tab }: { tab: EpubDocumentTab }) {
           }}
         />
       )}
+      {zoomedImage && <ImageDialog image={zoomedImage} onClose={closeZoomedImage} />}
       <CoachIntakeDialog />
       <CoachRail visibleText={visibleText} atChapterEnd={atChapterEnd} />
       {selectionCard.pendingCard && !coach.hovered && <CoachPendingCard {...selectionCard.pendingCard} onClose={selectionCard.closePending} />}
