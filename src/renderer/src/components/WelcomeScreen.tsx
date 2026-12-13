@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { ArrowUpRight, BookOpen, FolderOpen, Search, Upload, Clock3, X, Trash2, CloudOff, FileQuestion } from 'lucide-react'
+import { ArrowUpRight, BookOpen, FolderOpen, Search, Upload, Clock3, X, Trash2, CloudOff, FileQuestion, ImagePlus, RotateCcw } from 'lucide-react'
 import { useDocumentStore } from '../store/useDocumentStore'
 import { Button } from './ui/button'
 import { Badge } from './reui/badge'
@@ -9,12 +9,14 @@ import { Alert, AlertDescription } from './ui/alert'
 
 interface WelcomeScreenProps { onOpenFile: () => void; onDocumentOpened: () => void }
 type FileStatus = 'ok' | 'missing' | 'offline'
-interface CoverInfo { title: string | null; author: string | null; cover: string | null }
+interface CoverInfo { title: string | null; author: string | null; cover: string | null; customCover?: boolean }
 
 const filename = (path: string) => path.split('/').pop() || path
 const folder = (path: string) => path.split('/').slice(-2, -1)[0] || 'Local documents'
 const format = (path: string) => path.split('.').pop()?.toUpperCase() || 'DOC'
 const prettyName = (path: string) => filename(path).replace(/\.(epub|md|qmd|markdown|txt)$/i, '').replace(/[-_]/g, ' ')
+const isImageFile = (file: File) => file.type.startsWith('image/') || /\.(jpe?g|png|webp|gif|heic|tiff?|bmp)$/i.test(file.name)
+const errorText = (e: unknown, fallback: string) => e instanceof Error ? e.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') || fallback : fallback
 const hue = (path: string) => [...path].reduce((sum, char) => (sum * 31 + char.charCodeAt(0)) % 360, 7)
 
 // Kept across visits to the home screen so covers do not flash or reload.
@@ -39,6 +41,16 @@ export function WelcomeScreen({ onOpenFile, onDocumentOpened }: WelcomeScreenPro
   const [error, setError] = useState<{ message: string; path?: string } | null>(null)
   const [covers, setCovers] = useState<Map<string, CoverInfo>>(() => new Map(coverCache))
   const [statuses, setStatuses] = useState<Map<string, FileStatus>>(() => new Map(statusCache))
+  const [coverBusy, setCoverBusy] = useState<string | null>(null)
+  const [dropTarget, setDropTarget] = useState<string | null>(null)
+  const [coverReload, setCoverReload] = useState(0)
+
+  // A cover set on another Mac arrives through sync.
+  useEffect(() => window.api.sync.onChanged(changes => {
+    if (!changes.covers) return
+    coverCache.clear()
+    setCoverReload(n => n + 1)
+  }), [])
 
   useEffect(() => {
     let active = true
@@ -58,7 +70,7 @@ export function WelcomeScreen({ onOpenFile, onDocumentOpened }: WelcomeScreenPro
       })()
     }).catch(console.error)
     return () => { active = false }
-  }, [recentFiles])
+  }, [recentFiles, coverReload])
 
   const titleOf = (path: string) => covers.get(path)?.title || prettyName(path)
   const recent = useMemo(() => {
@@ -74,6 +86,31 @@ export function WelcomeScreen({ onOpenFile, onDocumentOpened }: WelcomeScreenPro
     paths.forEach(path => { coverCache.delete(path); statusCache.delete(path) })
     setRecentFiles(next)
     setError(current => current?.path && paths.includes(current.path) ? null : current)
+  }
+
+  /** Use an image as the book's cover (a picker when no image is given), or go back to its own. */
+  const changeCover = async (path: string, action: { imagePath?: string } | 'reset') => {
+    if (coverBusy) return
+    setError(null)
+    setCoverBusy(path)
+    try {
+      const next = action === 'reset' ? await window.api.file.resetRecentCover(path) : await window.api.file.setRecentCover(path, action.imagePath)
+      if (!next) return
+      coverCache.set(path, next)
+      setCovers(new Map(coverCache))
+    } catch (e) {
+      setError({ message: errorText(e, '커버를 바꾸지 못했습니다.') })
+    } finally { setCoverBusy(null) }
+  }
+
+  const dropCover = (path: string, event: React.DragEvent) => {
+    const file = Array.from(event.dataTransfer.files).find(isImageFile)
+    setDropTarget(null)
+    if (!file) return // anything else (an EPUB, say) still opens as a document
+    event.preventDefault()
+    event.stopPropagation()
+    const imagePath = window.api.utils.getPathForFile(file)
+    if (imagePath) void changeCover(path, { imagePath })
   }
 
   const openRecent = async (path: string) => {
@@ -123,18 +160,28 @@ export function WelcomeScreen({ onOpenFile, onDocumentOpened }: WelcomeScreenPro
         {recent.length ? <div className="bookshelf">{recent.map(path => {
           const status = statuses.get(path)
           const info = covers.get(path)
-          return <div key={path} className="book-card" data-status={status ?? 'ok'}>
+          const editable = !status || status === 'ok'
+          return <div key={path} className="book-card" data-status={status ?? 'ok'} data-cover-drop={editable ? '' : undefined} data-drop-target={dropTarget === path ? '' : undefined}
+            onDragOver={editable ? event => { if (Array.from(event.dataTransfer.items).some(item => item.kind === 'file' && item.type.startsWith('image/'))) { event.preventDefault(); event.dataTransfer.dropEffect = 'copy'; setDropTarget(path) } } : undefined}
+            onDragLeave={editable ? event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropTarget(current => current === path ? null : current) } : undefined}
+            onDrop={editable ? event => dropCover(path, event) : undefined}>
             <button className="book-open" onClick={() => void openRecent(path)} disabled={Boolean(opening)} title={path}>
               <span className="book-cover">
                 <BookCover path={path} info={info} status={status} />
                 {status === 'missing' && <span className="book-flag"><FileQuestion />파일 없음</span>}
                 {status === 'offline' && <span className="book-flag"><CloudOff />연결 안 됨</span>}
                 {opening === path && <span className="book-flag">여는 중…</span>}
+                {coverBusy === path && <span className="book-flag">커버 바꾸는 중…</span>}
+                {dropTarget === path && <span className="book-flag book-drop-hint"><ImagePlus />놓으면 커버로 사용</span>}
                 {!status || status === 'ok' ? opening !== path && <span className="book-format">{format(path)}</span> : null}
               </span>
               <strong>{titleOf(path)}</strong>
               <small>{info?.author || folder(path)}</small>
             </button>
+            {editable && <span className="book-cover-tools">
+              <button onClick={() => void changeCover(path, {})} disabled={Boolean(coverBusy)} aria-label={`${titleOf(path)} 커버 이미지 바꾸기`} title="커버 이미지 바꾸기 (이미지를 책 위에 끌어다 놓아도 됩니다)"><ImagePlus /></button>
+              {info?.customCover && <button onClick={() => void changeCover(path, 'reset')} disabled={Boolean(coverBusy)} aria-label={`${titleOf(path)} 원래 커버로 되돌리기`} title="원래 커버로 되돌리기"><RotateCcw /></button>}
+            </span>}
             <button className="book-remove" onClick={() => void removeRecent([path])} aria-label={`${titleOf(path)} 최근 목록에서 제거`} title="최근 목록에서 제거 (파일은 지우지 않음)"><X /></button>
           </div>
         })}</div> : <Empty><EmptyHeader><EmptyMedia variant="icon"><BookOpen /></EmptyMedia><EmptyTitle>{query ? '검색 결과가 없습니다' : '첫 문서를 열어보세요'}</EmptyTitle><EmptyDescription>{query ? '다른 문서 이름으로 검색해 주세요.' : 'Markdown, Quarto, EPUB을 한곳에서 읽고 질문하세요.'}</EmptyDescription></EmptyHeader>{!query && <Button variant="outline" onClick={onOpenFile}>문서 선택</Button>}</Empty>}

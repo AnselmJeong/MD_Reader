@@ -454,6 +454,12 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outlin
 .book-remove svg { width: 13px; height: 13px; }
 .book-card:hover .book-remove, .book-remove:focus-visible, .book-card[data-status=missing] .book-remove { opacity: 1; transform: none; }
 .book-remove:hover { color: var(--paper); background: #c0392b; border-color: #c0392b; }
+.book-cover-tools { position: absolute; top: 8px; left: 8px; display: flex; gap: 4px; opacity: 0; transform: translateY(-2px); transition: opacity 120ms, transform 120ms; z-index: 1; }
+.book-card:hover .book-cover-tools, .book-cover-tools:focus-within { opacity: 1; transform: none; }
+.book-cover-tools button { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; background: color-mix(in oklab, var(--paper) 92%, transparent); color: var(--ink-2); border: 1px solid var(--hair-2); box-shadow: 0 2px 6px #00000022; }
+.book-cover-tools button:hover:not(:disabled) { color: var(--accent); border-color: var(--accent); }
+.book-cover-tools svg { width: 13px; height: 13px; }
+.book-card[data-drop-target] .book-cover { outline: 2px dashed var(--accent); outline-offset: 3px; }
 .home-dropzone { display: flex; align-items: center; justify-content: center; gap: 18px; border: 1px dashed var(--hair-3); border-radius: 14px; padding: 20px; color: var(--mute); min-height: 88px; }
 .home-dropzone:hover { background: var(--paper-2); border-color: var(--accent); }
 .home-dropzone > span { display: grid; place-items: center; width: 42px; height: 42px; border-radius: 50%; background: var(--paper-2); color: var(--accent); }

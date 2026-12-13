@@ -128,6 +128,14 @@ export interface EpubReadingProgressRecord {
   updatedAt: number
 }
 
+export interface RecentCover {
+  title: string | null
+  author: string | null
+  cover: string | null
+  documentId?: string | null
+  customCover?: boolean
+}
+
 export interface ElectronAPI {
   commentary: CommentaryAPI
   coach: CoachAPI
@@ -140,7 +148,10 @@ export interface ElectronAPI {
     readImage: (documentPath: string, source: string) => Promise<string | null>
     getRecent: () => Promise<string[]>
     getRecentInfo: (paths: string[]) => Promise<Array<{ filePath: string; status: 'ok' | 'missing' | 'offline' }>>
-    getRecentCover: (path: string) => Promise<{ title: string | null; author: string | null; cover: string | null }>
+    getRecentCover: (path: string) => Promise<RecentCover>
+    /** Pick (or pass) an image to use as the book's cover; null when the picker was cancelled. */
+    setRecentCover: (path: string, imagePath?: string | null) => Promise<RecentCover | null>
+    resetRecentCover: (path: string) => Promise<RecentCover>
     removeRecent: (paths: string[]) => Promise<string[]>
     save: (path: string, content: string) => Promise<{ success: boolean; error?: string }>
   }
@@ -315,6 +326,8 @@ const api: ElectronAPI = {
     getRecent: () => ipcRenderer.invoke('file:recent-list'),
     getRecentInfo: (paths: string[]) => ipcRenderer.invoke('file:recent-info', paths),
     getRecentCover: (path: string) => ipcRenderer.invoke('file:recent-cover', path),
+    setRecentCover: (path: string, imagePath?: string | null) => ipcRenderer.invoke('file:recent-cover:set', path, imagePath ?? null),
+    resetRecentCover: (path: string) => ipcRenderer.invoke('file:recent-cover:reset', path),
     removeRecent: (paths: string[]) => ipcRenderer.invoke('file:recent-remove', paths),
     save: (path: string, content: string) => ipcRenderer.invoke('file:save', path, content)
   },

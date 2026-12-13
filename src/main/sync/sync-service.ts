@@ -22,6 +22,7 @@ import { applySyncedCommentaryAsset, applySyncedCommentaryNote, exportCommentary
 import { applySyncedCoachRow, exportCoachForSync } from '../coach-store'
 import { applySyncedSetting, exportSettingsForSync } from '../settings-service'
 import { getRecentFiles, setRecentFiles } from '../file-service'
+import { applySyncedCustomCover, exportCustomCoversForSync } from '../custom-cover-service'
 import type { CommentaryNote } from '../../shared/commentary'
 import type { SyncStatus } from '../../shared/sync'
 
@@ -298,6 +299,21 @@ const adapters: SyncAdapter[] = [
         row.png = data
       }
       applySyncedCoachRow('images', key, row)
+      return true
+    }
+  },
+  {
+    kind: 'covers',
+    exportAll: async ctx => {
+      const out = new Map<string, LocalItem>()
+      for (const [documentId, { data, updatedAt }] of await exportCustomCoversForSync()) out.set(documentId, { value: { blob: await ctx.putBlob(data) }, time: updatedAt })
+      return out
+    },
+    apply: async (key, value, ctx) => {
+      if (!value) { await applySyncedCustomCover(key, null); return true }
+      const data = await ctx.readBlob((value as { blob: string }).blob)
+      if (!data) return false
+      await applySyncedCustomCover(key, data)
       return true
     }
   },
