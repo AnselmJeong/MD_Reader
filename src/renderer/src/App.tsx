@@ -235,7 +235,8 @@ export default function App() {
       }
       dragCounter.current++
       if (e.dataTransfer?.items && e.dataTransfer.items.length > 0) {
-        setIsDragging(true)
+        // Over a book on the home screen an image becomes its cover: keep the book visible.
+        setIsDragging(!(e.target as Element | null)?.closest?.('.book-card[data-cover-drop]'))
       }
     }
 

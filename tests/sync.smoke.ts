@@ -2,7 +2,7 @@
 // npm run build
 // node tests/build-smoke.mjs tests/sync.smoke.ts .tmp/sync-smoke.cjs
 // MDR_SYNC_ROOT=$(mktemp -d) sh -c 'for r in A1 B1 A2; do MDR_SYNC_ROLE=$r HOME=$MDR_SYNC_ROOT/home xvfb-run -a node_modules/.bin/electron --no-sandbox .tmp/sync-smoke.cjs || exit 1; done'
-import { app, BrowserWindow } from 'electron'
+import { app, BrowserWindow, nativeImage } from 'electron'
 import fs from 'node:fs'
 import path from 'node:path'
 import assert from 'node:assert/strict'
@@ -52,6 +52,18 @@ app.whenReady().then(async () => {
       await api(`epub.saveAnnotation({ documentId: '${id}', fileName: 'sync-test.epub', cfiRange: 'epubcfi(/6/2!/4/4,/1:0,/1:5)', text: '동기화되는', style: 'green', kind: 'highlight' })`)
       await api(`commentary.save({ documentId: '${id}', parentId: null, anchor: { chapterHref: 'c1.xhtml', path: [1], quote: '동기화되는 문장' }, markdown: 'A에서 쓴 주석' })`)
       await api(`settings.set('fontSize', 20)`)
+      // The book has no cover: give it one without touching the EPUB.
+      const bookBytes = fs.readFileSync(book)
+      const before = await api(`file.getRecentCover(${JSON.stringify(book)})`)
+      assert.equal(before.cover, null)
+      assert.equal(before.documentId, id, 'the home screen finds the same id as the reader')
+      const coverPng = path.join(root, 'cover.png')
+      fs.writeFileSync(coverPng, nativeImage.createFromBitmap(Buffer.alloc(40 * 60 * 4, 0x80), { width: 40, height: 60 }).toPNG())
+      const custom = await api(`file.setRecentCover(${JSON.stringify(book)}, ${JSON.stringify(coverPng)})`)
+      assert.equal(custom.customCover, true)
+      assert.match(custom.cover, /^data:image\/jpeg;base64,/)
+      assert.ok(fs.readFileSync(book).equals(bookBytes), 'the EPUB itself is unchanged')
+      assert.equal((await api(`file.read(${JSON.stringify(book)})`)).documentHash, id, 'same id after the cover change')
       // Let the copy into Books finish, then publish.
       for (let i = 0; i < 50 && !fs.existsSync(path.join(iCloudBooks, 'sync-test.epub')); i++) await new Promise(r => setTimeout(r, 100))
       await new Promise(r => setTimeout(r, 300))
@@ -81,6 +93,10 @@ app.whenReady().then(async () => {
       const commentary = await api(`commentary.list('${id}')`)
       assert.equal(commentary.notes[0].markdown, 'A에서 쓴 주석')
       assert.equal(await api(`settings.get('fontSize')`), 20)
+      assert.equal((await api(`file.getRecentCover(${JSON.stringify(cloudBook)})`)).customCover, true, 'the cover set on A shows on B')
+      const reset = await api(`file.resetRecentCover(${JSON.stringify(cloudBook)})`)
+      assert.equal(reset.customCover, false)
+      assert.equal(reset.cover, null)
       // B reads further and removes the highlight.
       await new Promise(r => setTimeout(r, 20))
       await api(`epub.saveProgress({ documentId: '${id}', fileName: 'sync-test.epub', filePath: ${JSON.stringify(cloudBook)}, cfi: 'epubcfi(/6/2!/4/4/1:3)', chapterHref: 'c1.xhtml', chapterLabel: '1장', progress: 0.9 })`)
@@ -99,6 +115,8 @@ app.whenReady().then(async () => {
       assert.equal(doc.lastProgress, 0.9)
       const annotations = await api(`epub.listAnnotations({ documentId: '${id}', fileName: 'x' })`)
       assert.equal(annotations.length, 0, 'the highlight removed on B is gone on A')
+      assert.ok(changes.some((c: Record<string, string[]>) => c.covers?.includes(id)), 'the home screen hears about the cover reset')
+      assert.equal((await api(`file.getRecentCover(${JSON.stringify(book)})`)).customCover, false, 'the cover reset on B is undone on A')
       const status = await api('sync.status()')
       assert.equal(status.devices.length, 1)
       console.log('A2 ok')

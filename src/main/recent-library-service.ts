@@ -5,10 +5,20 @@ import { createHash } from 'node:crypto'
 import JSZip from 'jszip'
 import { DOMParser, type Element as XmlElement } from '@xmldom/xmldom'
 import { readFileTolerant } from './safe-read'
+import { readCommentaryEpub } from './commentary-epub'
+import { readCustomCover } from './custom-cover-service'
 
 export type RecentFileStatus = 'ok' | 'missing' | 'offline'
 export interface RecentFileInfo { filePath: string; status: RecentFileStatus }
-export interface RecentFileCover { title: string | null; author: string | null; cover: string | null }
+export interface RecentFileCover {
+  title: string | null
+  author: string | null
+  cover: string | null
+  /** The id reading positions, highlights and coach cards are stored under (null: unreadable). */
+  documentId?: string | null
+  /** True when `cover` is one the user chose rather than the book's own. */
+  customCover?: boolean
+}
 
 const STAT_TIMEOUT_MS = 2500
 const COVER_WIDTH = 320
@@ -111,15 +121,38 @@ async function epubCover(buffer: Buffer): Promise<RecentFileCover> {
   return { title, author, cover: `data:image/jpeg;base64,${resized.toJPEG(82).toString('base64')}` }
 }
 
+const sha256 = (data: Buffer | string) => createHash('sha256').update(data).digest('hex')
+
+/** The same id readDocumentFile gives the book, so per-book data can be found from the home screen. */
+async function epubDocumentId(buffer: Buffer): Promise<string | null> {
+  try { return sha256(await readCommentaryEpub(buffer, false)) } catch { return null }
+}
+
 async function markdownTitle(filePath: string): Promise<RecentFileCover> {
-  const text = (await readFileTolerant(filePath, 'utf-8')).slice(0, 8000)
+  const content = await readFileTolerant(filePath, 'utf-8')
+  const text = content.slice(0, 8000)
   const frontmatter = text.match(/^---\s*\n([\s\S]*?)\n---/)?.[1] ?? ''
   const unquote = (value?: string) => value?.trim().replace(/^["']|["']$/g, '') || null
   const title = unquote(frontmatter.match(/^title:\s*(.+)$/m)?.[1]) ?? unquote(text.match(/^#\s+(.+)$/m)?.[1])
   const author = unquote(frontmatter.match(/^author:\s*(.+)$/m)?.[1])
-  return { title, author, cover: null }
+  return { title, author, cover: null, documentId: sha256(content.replace(/\r\n/g, '\n')) }
 }
 
+async function readCover(filePath: string): Promise<RecentFileCover> {
+  if (path.extname(filePath).toLowerCase() !== '.epub') return markdownTitle(filePath)
+  const buffer = await readFileTolerant(filePath)
+  const [cover, documentId] = await Promise.all([epubCover(buffer), epubDocumentId(buffer)])
+  return { ...cover, documentId }
+}
+
+async function saveCache(cacheFile: string, result: RecentFileCover) {
+  try {
+    await fs.mkdir(coverDir(), { recursive: true })
+    await fs.writeFile(cacheFile, JSON.stringify(result))
+  } catch (error) { console.error('[Covers] Could not cache cover:', error) }
+}
+
+/** The book's own cover and metadata, cached by path, size and modification time. */
 async function loadCover(filePath: string): Promise<RecentFileCover> {
   const stat = await withTimeout(fs.stat(filePath), STAT_TIMEOUT_MS)
   const key = createHash('sha1').update(`${path.resolve(filePath)}\0${stat.size}\0${stat.mtimeMs}`).digest('hex')
@@ -128,30 +161,43 @@ async function loadCover(filePath: string): Promise<RecentFileCover> {
   const cacheFile = path.join(coverDir(), `${key}.json`)
   try {
     const stored = JSON.parse(await fs.readFile(cacheFile, 'utf-8')) as RecentFileCover
+    // Entries cached before custom covers existed have no document id yet: work it out once.
+    if (stored.documentId === undefined) {
+      stored.documentId = (await readCover(filePath)).documentId ?? null
+      await saveCache(cacheFile, stored)
+    }
     memoryCache.set(key, stored)
     return stored
   } catch { /* not cached yet */ }
 
-  const result = path.extname(filePath).toLowerCase() === '.epub'
-    ? await epubCover(await readFileTolerant(filePath))
-    : await markdownTitle(filePath)
+  const result = await readCover(filePath)
   memoryCache.set(key, result)
-  try {
-    await fs.mkdir(coverDir(), { recursive: true })
-    await fs.writeFile(cacheFile, JSON.stringify(result))
-  } catch (error) { console.error('[Covers] Could not cache cover:', error) }
+  await saveCache(cacheFile, result)
   return result
 }
 
-export function getRecentFileCover(filePath: string): Promise<RecentFileCover> {
+function loadCoverOnce(filePath: string): Promise<RecentFileCover> {
   const existing = pending.get(filePath)
   if (existing) return existing
-  const task = loadCover(filePath)
-    .catch(error => {
-      console.error(`[Covers] Could not read cover for ${filePath}:`, error)
-      return { title: null, author: null, cover: null }
-    })
-    .finally(() => pending.delete(filePath))
+  const task = loadCover(filePath).finally(() => pending.delete(filePath))
   pending.set(filePath, task)
   return task
+}
+
+/** The id the book's data is stored under, for setting or removing its custom cover. */
+export async function getRecentFileDocumentId(filePath: string): Promise<string> {
+  const documentId = (await loadCoverOnce(filePath)).documentId
+  if (!documentId) throw new Error('이 책을 읽을 수 없어 커버를 바꿀 수 없습니다.')
+  return documentId
+}
+
+export async function getRecentFileCover(filePath: string): Promise<RecentFileCover> {
+  try {
+    const base = await loadCoverOnce(filePath)
+    const custom = await readCustomCover(base.documentId)
+    return custom ? { ...base, cover: custom, customCover: true } : { ...base, customCover: false }
+  } catch (error) {
+    console.error(`[Covers] Could not read cover for ${filePath}:`, error)
+    return { title: null, author: null, cover: null }
+  }
 }

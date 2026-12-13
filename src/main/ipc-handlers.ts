@@ -14,8 +14,9 @@ import {
 import type { CoachDeckRequest, CoachEvent, CoachImageCandidate, CoachSelectionCardRequest, CoachLinksRequest, CoachPreferences, CoachReviewRequest, CoachSettings } from '../shared/coach'
 import type { SaveCommentary } from '../shared/commentary'
 import { readDocumentFile, getRecentFiles, addRecentFile, removeRecentFiles, writeFileContent, setDocumentBibliography } from './file-service'
-import { getRecentFileInfo, getRecentFileCover } from './recent-library-service'
-import { ensureDownloaded, noteDocumentOpened, registerSyncHandlers, syncBeforeOpen, watchDataChanges } from './sync/sync-service'
+import { getRecentFileInfo, getRecentFileCover, getRecentFileDocumentId } from './recent-library-service'
+import { removeCustomCover, setCustomCoverFromFile } from './custom-cover-service'
+import { ensureDownloaded, noteDocumentOpened, registerSyncHandlers, scheduleSync, syncBeforeOpen, watchDataChanges } from './sync/sync-service'
 import { listModels, generateChatTitle } from './ai-service'
 import { getModelVisionInfo } from './model-vision-service'
 import { validateChatImageMessages, writeChatExport } from './chat-image-service'
@@ -184,6 +185,25 @@ export function registerIpcHandlers(): void {
   })
   ipcMain.handle('file:recent-info', (_event, paths: string[]) => getRecentFileInfo(paths))
   ipcMain.handle('file:recent-cover', (_event, filePath: string) => getRecentFileCover(filePath))
+  // A cover the user picks lives beside the library, keyed by the book's id: the EPUB is never rewritten.
+  ipcMain.handle('file:recent-cover:set', async (event, filePath: string, imagePath?: string | null) => {
+    let source = typeof imagePath === 'string' && imagePath ? imagePath : null
+    if (!source) {
+      const win = BrowserWindow.fromWebContents(event.sender)
+      const options: Electron.OpenDialogOptions = { title: '커버 이미지 선택', properties: ['openFile'], filters: [{ name: 'Images', extensions: ['jpg', 'jpeg', 'png', 'webp', 'gif', 'heic', 'tif', 'tiff', 'bmp'] }] }
+      const result = win ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options)
+      source = result.canceled ? null : result.filePaths[0] ?? null
+    }
+    if (!source) return null
+    await setCustomCoverFromFile(await getRecentFileDocumentId(filePath), source)
+    scheduleSync(1000)
+    return getRecentFileCover(filePath)
+  })
+  ipcMain.handle('file:recent-cover:reset', async (_event, filePath: string) => {
+    await removeCustomCover(await getRecentFileDocumentId(filePath))
+    scheduleSync(1000)
+    return getRecentFileCover(filePath)
+  })
   ipcMain.handle('file:recent-remove', (_event, paths: string[]) => removeRecentFiles(paths))
 
   ipcMain.handle('file:save', async (_event, filePath: string, content: string) => {
