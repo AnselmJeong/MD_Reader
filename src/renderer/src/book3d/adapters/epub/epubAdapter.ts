@@ -95,6 +95,7 @@ export class EpubAdapter implements BookDocument {
   private spineStartPage = new Map<number, number>();
   private settings: TypographySettings;
   private bitmapCache = new Map<string, ImageBitmap>();
+  private imageUrls = new Map<string, string>();
   private textIndexCache = new Map<number, SpineTextIndex>();
   private chapterDocs = new Map<number, Document>();
   private marksByPage = new Map<number, PageMarkRect[]>();
@@ -676,6 +677,45 @@ export class EpubAdapter implements BookDocument {
     return [...changed];
   }
 
+  /** The figure drawn at a page point (page coordinates), as the renderer places it. */
+  public getImageAt(pageIndex: number, x: number, y: number): { imagePath: string; caption?: string } | null {
+    const page = this.pages[pageIndex];
+    if (!page?.images.length) return null;
+    const margins = getMargins(this.settings.marginPreset);
+    const contentWidth = LOGICAL_PAGE_WIDTH - margins.inner - margins.outer;
+    const left = this.leftMarginOf(pageIndex);
+    for (const image of page.images) {
+      const boxLeft = left + (contentWidth - image.maxWidth) * 0.5;
+      if (x >= boxLeft && x <= boxLeft + image.maxWidth && y >= image.y && y <= image.y + image.height) {
+        return { imagePath: image.imagePath, caption: image.caption };
+      }
+    }
+    return null;
+  }
+
+  /** A URL for an image file in the book, for showing it enlarged. Kept until dispose. */
+  public getImageUrl(path: string): string | null {
+    const cached = this.imageUrls.get(path);
+    if (cached) return cached;
+    let bytes = this.parsed.files.get(path);
+    if (!bytes) {
+      const lower = path.toLowerCase();
+      for (const [k, v] of this.parsed.files.entries()) {
+        if (k.toLowerCase() === lower) { bytes = v; break; }
+      }
+    }
+    if (!bytes) return null;
+    const lower = path.toLowerCase();
+    const mime = lower.endsWith('.svg') ? 'image/svg+xml'
+      : lower.endsWith('.png') ? 'image/png'
+        : lower.endsWith('.webp') ? 'image/webp'
+          : lower.endsWith('.gif') ? 'image/gif'
+            : 'image/jpeg';
+    const url = URL.createObjectURL(new Blob([bytes.slice()], { type: mime }));
+    this.imageUrls.set(path, url);
+    return url;
+  }
+
   public getMarksForPage(pageIndex: number): PageMarkRect[] {
     return this.marksByPage.get(pageIndex) ?? [];
   }
@@ -685,6 +725,8 @@ export class EpubAdapter implements BookDocument {
       bmp.close();
     }
     this.bitmapCache.clear();
+    for (const url of this.imageUrls.values()) URL.revokeObjectURL(url);
+    this.imageUrls.clear();
     this.chapterDocs.clear();
     this.textIndexCache.clear();
     this.parsed.cleanupFonts();
