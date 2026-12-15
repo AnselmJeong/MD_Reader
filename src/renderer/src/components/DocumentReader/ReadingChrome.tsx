@@ -49,6 +49,7 @@ export function ReadingPaneHeader({
         <button
           type="button"
           className={`reading-icon-button ${showToC ? 'active' : ''}`}
+          data-toc-toggle
           onClick={onToggleToC}
           aria-pressed={showToC}
           aria-label="목차 열기"

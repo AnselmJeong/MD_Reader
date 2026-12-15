@@ -7,6 +7,7 @@ export function ContentsRailButton({ active, onClick }: ContentsRailButtonProps)
   return (
     <button
       onClick={onClick}
+      data-toc-toggle
       className={`reader-rail-toc-button ${active ? 'active' : ''}`}
       title={active ? 'Hide contents' : 'Show contents'}
       aria-label={active ? 'Hide contents' : 'Show contents'}

@@ -22,6 +22,7 @@ import { CoachHoverCard, CoachPendingCard } from './CoachCard'
 import { CoachRail } from './CoachRail'
 import { useEpubCoach } from './hooks/useEpubCoach'
 import { useCoachStore } from '../../store/useCoachStore'
+import { TocPanel } from './TocPanel'
 
 interface EpubDocumentViewProps {
   tab: EpubDocumentTab
@@ -1413,9 +1414,9 @@ export function EpubDocumentView({ tab }: EpubDocumentViewProps) {
       <EpubImageViewer key={tab.documentHash} sections={commentarySections} />
 
       {showToC && (
-        <div className="reading-toc-panel">
+        <TocPanel>
           <EpubTableOfContents items={tocItems} onNavigate={handleNavigate} />
-        </div>
+        </TocPanel>
       )}
 
       {showSearch && (
