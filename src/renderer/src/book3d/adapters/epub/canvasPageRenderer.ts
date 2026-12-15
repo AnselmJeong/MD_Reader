@@ -237,7 +237,11 @@ export async function renderPaginatedPageToCanvas(
     if (line.listMarker) {
       ctx.fillStyle = palette.mutedColor;
       ctx.font = line.runs.find((r) => !r.math)?.fontString ?? line.runs[0]?.fontString ?? '400 16px serif';
-      ctx.fillText(line.listMarker, baseX - 18, baseY);
+      // Right-aligned against the text, so "10." and "100." sit beside the item instead of over it.
+      const previousAlign = ctx.textAlign;
+      ctx.textAlign = 'right';
+      ctx.fillText(line.listMarker, baseX - 6, baseY);
+      ctx.textAlign = previousAlign;
     }
 
     for (const run of line.runs) {
