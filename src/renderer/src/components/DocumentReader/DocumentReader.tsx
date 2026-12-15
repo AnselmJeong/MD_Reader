@@ -16,6 +16,7 @@ import { useTextSelectionHighlight } from './hooks/useTextSelectionHighlight'
 import { useLinkTooltip } from './hooks/useLinkTooltip'
 import { useDocumentStore, type MarkdownDocumentTab } from '../../store/useDocumentStore'
 import { useUIStore } from '../../store/useUIStore'
+import { TocPanel } from './TocPanel'
 
 function getPrimaryHeading(content: string): string {
   const match = content.match(/^#\s+(.+)$/m)
@@ -126,9 +127,9 @@ function MarkdownDocumentView({ tab }: { tab: MarkdownDocumentTab }) {
 
       {/* Table of Contents overlay */}
       {showToC && (
-        <div className="reading-toc-panel">
+        <TocPanel>
           <TableOfContents quarto={quarto} content={content} scrollContainer={scrollRef as React.RefObject<HTMLDivElement>} />
-        </div>
+        </TocPanel>
       )}
 
       {showSearch && (

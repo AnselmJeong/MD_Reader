@@ -22,6 +22,7 @@ import type { EpubImage } from './utils/epubImages'
 import { coachQuoteBlock, selectionOccurrence } from './utils/epubCoachMarks'
 import { sourceAnchor } from './utils/epubCommentaryAnchors'
 import { cfiForCompactOffset, chapterTextIndex, compactOffsetOfCfi, mapCompactOffset } from './utils/epub3dPositions'
+import { TocPanel } from './TocPanel'
 
 // The 3D view is for relaxed reading: pages turn like a hardcover book and coach cards appear over
 // it. Text can be selected (a drag that starts on the text) for Ask AI, a coach card or a copy;
@@ -708,7 +709,7 @@ export function Epub3DView({ tab }: { tab: EpubDocumentTab }) {
       <ReadingPaneHeader label={label} progress={progress} showToC={showToC} onToggleFocusMode={toggleFocusMode} onToggleToC={toggleToC} />
 
       {showToC && (
-        <div className="reading-toc-panel">
+        <TocPanel>
           <div className="h-full w-72 shrink-0 overflow-y-auto border-r border-border bg-surface-alt">
             <div className="sticky top-0 flex items-center justify-between border-b border-border bg-surface-alt px-4 py-3">
               <span className="small-caps text-on-surface">Contents</span>
@@ -726,7 +727,7 @@ export function Epub3DView({ tab }: { tab: EpubDocumentTab }) {
               )) : <p className="px-3 py-2 text-[12px] text-on-surface-muted">No EPUB contents found.</p>}
             </div>
           </div>
-        </div>
+        </TocPanel>
       )}
 
       <div className="reading-viewport epub-3d-viewport">
