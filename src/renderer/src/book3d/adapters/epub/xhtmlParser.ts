@@ -206,10 +206,31 @@ function isBoxContainer(el: Element, boxClasses?: Set<string>): boolean {
     for (const name of cls.split(/\s+/)) if (name && boxClasses.has(name)) return true;
   }
   if (cls && BOX_CLASS.test(cls)) return true;
-  const epubType = (el.getAttribute('epub:type') ?? el.getAttributeNS('http://www.idpf.org/2007/ops', 'type') ?? '').toLowerCase();
+  const epubType = epubTypeOf(el);
   if (epubType && BOX_EPUB_TYPES.test(epubType)) return true;
   const style = (el.getAttribute('style') ?? '').toLowerCase();
   return /(^|;)\s*(background|background-color|border|border-left)\s*:/.test(style);
+}
+
+function epubTypeOf(el: Element): string {
+  return (el.getAttribute('epub:type') ?? el.getAttributeNS('http://www.idpf.org/2007/ops', 'type') ?? '').toLowerCase();
+}
+
+/**
+ * Content the book keeps off the page: the `hidden` attribute, an inline `display: none`, and the
+ * navigation lists that are for the reading system rather than the reader. A navigation document's
+ * page list maps every print page to a place in the text and its landmarks name the book's parts;
+ * both are hidden, and set as text they read as the contents repeated line after line.
+ */
+function isHiddenElement(el: Element): boolean {
+  if (el.hasAttribute('hidden')) return true;
+  const style = (el.getAttribute('style') ?? '').toLowerCase();
+  if (/(^|;)\s*(display\s*:\s*none|visibility\s*:\s*hidden)/.test(style)) return true;
+  if (el.localName.toLowerCase() === 'nav') {
+    const type = epubTypeOf(el);
+    if (/(^|\s)(page-list|landmarks)(\s|$)/.test(type)) return true;
+  }
+  return false;
 }
 
 function hasBlockChild(el: Element): boolean {
@@ -315,7 +336,7 @@ export function parseXhtmlToBlocks(
     if (node.nodeType !== Node.ELEMENT_NODE) return;
     const el = node as Element;
     const tag = el.localName.toLowerCase();
-    if (SKIP_TAGS.has(tag)) return;
+    if (SKIP_TAGS.has(tag) || isHiddenElement(el)) return;
 
     if (tag === 'br') {
       runs.push({ text: '\n', style });
@@ -369,7 +390,7 @@ export function parseXhtmlToBlocks(
     }
   };
 
-  const walk = (node: Node, inBlockquote: boolean, listDepth: number) => {
+  const walk = (node: Node, inBlockquote: boolean, listDepth: number, inNav = false) => {
     if (node.nodeType === Node.TEXT_NODE) {
       const text = collapseWhitespace(node.textContent ?? '').trim();
       if (text) {
@@ -383,7 +404,7 @@ export function parseXhtmlToBlocks(
     if (node.nodeType !== Node.ELEMENT_NODE) return;
     const el = node as Element;
     const tag = el.localName.toLowerCase();
-    if (SKIP_TAGS.has(tag)) return;
+    if (SKIP_TAGS.has(tag) || isHiddenElement(el)) return;
 
     if (tag === 'hr') {
       pushBlock({ kind: 'hr', runs: [] });
@@ -477,7 +498,7 @@ export function parseXhtmlToBlocks(
     if (tag === 'blockquote') {
       if (hasBlockChild(el)) {
         for (const child of Array.from(el.childNodes)) {
-          walk(child, true, listDepth);
+          walk(child, true, listDepth, inNav);
         }
       } else {
         const runs: TextRun[] = [];
@@ -496,27 +517,32 @@ export function parseXhtmlToBlocks(
 
     if (tag === 'ul' || tag === 'ol') {
       let itemNum = 1;
+      // A contents list (the navigation document's) or one styled without markers is set bare.
+      const listStyle = (el.getAttribute('style') ?? '').toLowerCase();
+      const bare = inNav || /list-style(-type)?\s*:\s*none/.test(listStyle);
       for (const child of Array.from(el.children)) {
-        if (child.localName.toLowerCase() === 'li') {
+        if (child.localName.toLowerCase() === 'li' && !isHiddenElement(child)) {
           // A list inside an item is laid out as its own, deeper items.
           const runs: TextRun[] = [];
           const nested: Element[] = [];
           for (const part of Array.from(child.childNodes)) {
             const partTag = part.nodeType === Node.ELEMENT_NODE ? (part as Element).localName.toLowerCase() : '';
-            if (partTag === 'ul' || partTag === 'ol') nested.push(part as Element);
+            if (partTag === 'ul' || partTag === 'ol') {
+              if (!isHiddenElement(part as Element)) nested.push(part as Element);
+            }
             else collectInlineRuns(part, { ...DEFAULT_STYLE }, runs, false);
           }
           const cleaned = trimRuns(runs);
           if (cleaned.length > 0) {
             pushBlock({
               kind: 'list-item',
-              listMarker: tag === 'ol' ? `${itemNum}.` : listDepth > 0 ? '◦' : '•',
+              listMarker: bare ? undefined : tag === 'ol' ? `${itemNum}.` : listDepth > 0 ? '◦' : '•',
               listDepth,
               runs: cleaned,
               noIndent: true
             });
           }
-          for (const list of nested) walk(list, inBlockquote, listDepth + 1);
+          for (const list of nested) walk(list, inBlockquote, listDepth + 1, inNav);
           itemNum++;
         }
       }
@@ -575,7 +601,7 @@ export function parseXhtmlToBlocks(
       const opensBox = !currentBox && isBoxContainer(el, boxClasses);
       if (opensBox) currentBox = { id: ++boxCount };
       for (const child of Array.from(el.childNodes)) {
-        walk(child, inBlockquote, listDepth);
+        walk(child, inBlockquote, listDepth, inNav || tag === 'nav');
       }
       if (opensBox) currentBox = null;
     } else {
