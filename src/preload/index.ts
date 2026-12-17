@@ -145,6 +145,8 @@ export interface ElectronAPI {
     resetBibliography: (path: string) => Promise<BibliographyResult>
     openDialog: () => Promise<FileReadResult | null>
     read: (path: string) => Promise<FileReadResult>
+    /** Open a document the user is adding (drag & drop): with sync on, an EPUB moves into the sync folder. */
+    import: (path: string) => Promise<FileReadResult>
     readImage: (documentPath: string, source: string) => Promise<string | null>
     getRecent: () => Promise<string[]>
     getRecentInfo: (paths: string[]) => Promise<Array<{ filePath: string; status: 'ok' | 'missing' | 'offline' }>>
@@ -322,6 +324,7 @@ const api: ElectronAPI = {
     resetBibliography: (path: string) => ipcRenderer.invoke('file:reset-bibliography', path),
     openDialog: () => ipcRenderer.invoke('file:open-dialog'),
     read: (path: string) => ipcRenderer.invoke('file:read', path),
+    import: (path: string) => ipcRenderer.invoke('file:import', path),
     readImage: (documentPath: string, source: string) => ipcRenderer.invoke('file:read-image', documentPath, source),
     getRecent: () => ipcRenderer.invoke('file:recent-list'),
     getRecentInfo: (paths: string[]) => ipcRenderer.invoke('file:recent-info', paths),

@@ -16,7 +16,7 @@ import type { SaveCommentary } from '../shared/commentary'
 import { readDocumentFile, getRecentFiles, addRecentFile, removeRecentFiles, writeFileContent, setDocumentBibliography } from './file-service'
 import { getRecentFileInfo, getRecentFileCover, getRecentFileDocumentId } from './recent-library-service'
 import { removeCustomCover, setCustomCoverFromFile } from './custom-cover-service'
-import { ensureDownloaded, noteDocumentOpened, registerSyncHandlers, scheduleSync, syncBeforeOpen, watchDataChanges } from './sync/sync-service'
+import { adoptBook, ensureDownloaded, findSyncedCopy, noteDocumentOpened, registerSyncHandlers, scheduleSync, syncBeforeOpen, watchDataChanges } from './sync/sync-service'
 import { listModels, generateChatTitle } from './ai-service'
 import { getModelVisionInfo } from './model-vision-service'
 import { validateChatImageMessages, writeChatExport } from './chat-image-service'
@@ -62,8 +62,13 @@ export function registerIpcHandlers(): void {
   watchDataChanges(ipcMain)
   registerSyncHandlers(ipcMain)
 
-  /** Open a document: other Macs' positions first, then remember it for their libraries. */
-  const openDocument = async (filePath: string) => {
+  /**
+   * Open a document: other Macs' positions first, then remember it for their libraries.
+   * `adding` is a book the user brings in (drag & drop, open dialog): with sync on it moves into the sync folder.
+   */
+  const openDocument = async (requestedPath: string, adding = false) => {
+    let filePath = (await findSyncedCopy(requestedPath)) ?? requestedPath
+    if (adding) filePath = await adoptBook(filePath)
     await ensureDownloaded(filePath)
     if (path.extname(filePath).toLowerCase() === '.epub') await syncBeforeOpen()
     const document = await readDocumentFile(filePath)
@@ -157,12 +162,13 @@ export function registerIpcHandlers(): void {
       ]
     })
     if (result.canceled || result.filePaths.length === 0) return null
-    return openDocument(result.filePaths[0])
+    return openDocument(result.filePaths[0], true)
   })
 
   ipcMain.handle('file:read-image', (_event, documentPath: string, source: string) => readDocumentImage(documentPath, source))
 
   ipcMain.handle('file:read', (_event, filePath: string) => openDocument(filePath))
+  ipcMain.handle('file:import', (_event, filePath: string) => openDocument(filePath, true))
 
   ipcMain.handle('file:select-bibliography', async (event, filePath: string) => {
     const win = BrowserWindow.fromWebContents(event.sender)
@@ -183,7 +189,11 @@ export function registerIpcHandlers(): void {
   ipcMain.handle('file:recent-list', async () => {
     return getRecentFiles()
   })
-  ipcMain.handle('file:recent-info', (_event, paths: string[]) => getRecentFileInfo(paths))
+  ipcMain.handle('file:recent-info', async (event, paths: string[]) => {
+    // A book moved away from where it was added still opens from its copy in the sync folder.
+    if ((await Promise.all(paths.map(findSyncedCopy))).some(Boolean)) event.sender.send('sync:changed', { library: [] })
+    return getRecentFileInfo(paths)
+  })
   ipcMain.handle('file:recent-cover', (_event, filePath: string) => getRecentFileCover(filePath))
   // A cover the user picks lives beside the library, keyed by the book's id: the EPUB is never rewritten.
   ipcMain.handle('file:recent-cover:set', async (event, filePath: string, imagePath?: string | null) => {
