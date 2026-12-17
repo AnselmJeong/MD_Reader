@@ -5,7 +5,7 @@ export interface SyncStatus {
   enabled: boolean
   folder: string | null
   defaultFolder: string
-  /** Copy EPUBs opened from outside iCloud Drive into the folder's Books, so other Macs can open them. */
+  /** Move EPUBs added from outside iCloud Drive into the folder's Books (library entries use that copy), so every Mac opens the same file. */
   copyBooks: boolean
   deviceName: string
   state: 'off' | 'idle' | 'syncing' | 'error'

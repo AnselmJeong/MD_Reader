@@ -1,7 +1,7 @@
 // Two Macs sharing one iCloud Drive folder, played by two app profiles in turn (one HOME, so one "iCloud Drive").
 // npm run build
 // node tests/build-smoke.mjs tests/sync.smoke.ts .tmp/sync-smoke.cjs
-// MDR_SYNC_ROOT=$(mktemp -d) sh -c 'for r in A1 B1 A2; do MDR_SYNC_ROLE=$r HOME=$MDR_SYNC_ROOT/home xvfb-run -a node_modules/.bin/electron --no-sandbox .tmp/sync-smoke.cjs || exit 1; done'
+// MDR_SYNC_ROOT=$(mktemp -d) sh -c 'for r in A1 B1 A2 A3; do MDR_SYNC_ROLE=$r HOME=$MDR_SYNC_ROOT/home xvfb-run -a node_modules/.bin/electron --no-sandbox .tmp/sync-smoke.cjs || exit 1; done'
 import { app, BrowserWindow, nativeImage } from 'electron'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -18,11 +18,11 @@ const iCloudBooks = path.join(root, 'home', 'Library', 'Mobile Documents', 'com~
 fs.mkdirSync(path.dirname(iCloudBooks), { recursive: true })
 
 const xhtml = (body: string) => `<?xml version="1.0"?><html xmlns="http://www.w3.org/1999/xhtml" lang="ko"><head><title>t</title></head><body>${body}</body></html>`
-async function makeBook() {
+async function makeBook(book: string, title = '동기화 책') {
   const zip = new JSZip()
   zip.file('mimetype', 'application/epub+zip', { compression: 'STORE' })
   zip.file('META-INF/container.xml', '<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="EPUB/package.opf" media-type="application/oebps-package+xml"/></rootfiles></container>')
-  zip.file('EPUB/package.opf', `<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="id">sync-test</dc:identifier><dc:title>동기화 책</dc:title><dc:language>ko</dc:language></metadata><manifest><item id="c1" href="c1.xhtml" media-type="application/xhtml+xml"/><item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/></manifest><spine><itemref idref="c1"/></spine></package>`)
+  zip.file('EPUB/package.opf', `<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="id">sync-test</dc:identifier><dc:title>${title}</dc:title><dc:language>ko</dc:language></metadata><manifest><item id="c1" href="c1.xhtml" media-type="application/xhtml+xml"/><item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/></manifest><spine><itemref idref="c1"/></spine></package>`)
   zip.file('EPUB/nav.xhtml', xhtml('<nav xmlns:epub="http://www.idpf.org/2007/ops" epub:type="toc"><ol><li><a href="c1.xhtml">1장</a></li></ol></nav>'))
   zip.file('EPUB/c1.xhtml', xhtml('<h1>1장</h1><p id="p">동기화되는 문장입니다.</p>'))
   fs.mkdirSync(path.dirname(book), { recursive: true })
@@ -43,7 +43,7 @@ app.whenReady().then(async () => {
   startSync()
   try {
     if (role === 'A1') {
-      await makeBook()
+      await makeBook(book)
       const status = await api('sync.enableICloud()')
       assert.equal(status.enabled, true)
       const doc = await api(`file.read(${JSON.stringify(book)})`)
@@ -120,6 +120,35 @@ app.whenReady().then(async () => {
       const status = await api('sync.status()')
       assert.equal(status.devices.length, 1)
       console.log('A2 ok')
+    }
+    if (role === 'A3') {
+      const id = fs.readFileSync(path.join(root, 'doc-id'), 'utf8')
+      const cloudBook = path.join(iCloudBooks, 'sync-test.epub')
+      // Books already in the library now open from their copy in the sync folder.
+      let recent: string[] = []
+      for (let i = 0; i < 50; i++) {
+        recent = await api('file.getRecent()')
+        if (!recent.includes(book)) break
+        await new Promise(r => setTimeout(r, 100))
+      }
+      assert.deepEqual(recent, [cloudBook], 'the library points at the iCloud copy, not the original')
+      assert.ok(fs.existsSync(book), 'originals already in the library are left where they are')
+      // Moving the original away no longer loses the book.
+      fs.renameSync(book, path.join(root, 'moved.epub'))
+      const fallback = await api(`file.read(${JSON.stringify(book)})`)
+      assert.equal(fallback.filePath, cloudBook, 'a missing original opens from the iCloud copy')
+      assert.equal(fallback.documentHash, id)
+      // A book dropped in now moves into the sync folder and the library uses that path.
+      const dropped = path.join(root, 'downloads-A', 'dropped.epub')
+      await makeBook(dropped, '새 책')
+      const doc = await api(`file.import(${JSON.stringify(dropped)})`)
+      const target = path.join(iCloudBooks, 'dropped.epub')
+      assert.equal(doc.filePath, target, 'the dropped book opens from the sync folder')
+      assert.ok(fs.existsSync(target))
+      recent = await api('file.getRecent()')
+      assert.equal(recent[0], target)
+      assert.ok(!recent.includes(dropped))
+      console.log(`A3 ok (original ${fs.existsSync(dropped) ? 'kept: no Trash here' : 'moved to the Trash'})`)
     }
     app.exit(0)
   } catch (error) {

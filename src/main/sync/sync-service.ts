@@ -6,7 +6,7 @@
  * MD Reader is not sandboxed and has no iCloud entitlement, so this uses iCloud Drive as an ordinary
  * folder: no CloudKit, no developer account, no provisioning profile.
  */
-import { app, BrowserWindow, dialog, type IpcMain, type IpcMainInvokeEvent } from 'electron'
+import { app, BrowserWindow, dialog, shell, type IpcMain, type IpcMainInvokeEvent } from 'electron'
 import fs from 'node:fs/promises'
 import { watch, type FSWatcher } from 'node:fs'
 import os from 'node:os'
@@ -123,20 +123,19 @@ async function fileHash(file: string) {
 }
 
 /** Copy an EPUB that is outside iCloud Drive into the sync folder's Books, once. */
-async function copyBookToCloud(documentId: string, filePath: string): Promise<BookLocation | null> {
+async function copyBookToCloud(filePath: string): Promise<BookLocation | null> {
   const folder = config.get('folder')
   if (!folder || !config.get('copyBooks')) return null
   const dir = path.join(folder, 'Books')
   await fs.mkdir(dir, { recursive: true })
   const parsed = path.parse(filePath)
   const size = (await fs.stat(filePath)).size
-  let sourceHash: string | null = null
-  for (const name of [parsed.base, `${parsed.name} (${documentId.slice(0, 8)})${parsed.ext}`]) {
+  const sourceHash = await fileHash(filePath)
+  for (const name of [parsed.base, `${parsed.name} (${sourceHash.slice(0, 8)})${parsed.ext}`]) {
     const target = path.join(dir, name)
     const stat = await fs.stat(target).catch(() => null)
     if (stat) {
       if (stat.size !== size) continue
-      sourceHash ??= await fileHash(filePath)
       if (await fileHash(target).catch(() => null) === sourceHash) return locate(target)
       continue
     }
@@ -166,7 +165,7 @@ export async function noteDocumentOpened(documentId: string, filePath: string, k
     write(location)
     scheduleSync(4000)
     if (!location && kind === 'epub' && isEnabled()) {
-      const copied = await copyBookToCloud(documentId, filePath)
+      const copied = await copyBookToCloud(filePath)
       if (copied) {
         database().prepare('UPDATE library SET location = ? WHERE document_id = ?').run(JSON.stringify(copied), documentId)
         scheduleSync(1000)
@@ -174,6 +173,86 @@ export async function noteDocumentOpened(documentId: string, filePath: string, k
     }
   } catch (error) {
     console.error('[Sync] could not record the opened document:', error)
+  }
+}
+
+const isEpub = (file: string) => path.extname(file).toLowerCase() === '.epub'
+const movesBooks = () => isEnabled() && config.get('copyBooks')
+
+/** Swap one path for another in the recent list and in this Mac's library, keeping its place. */
+function repointBook(from: string, to: string, location: BookLocation | null) {
+  const recent = getRecentFiles()
+  const index = recent.indexOf(from)
+  if (index >= 0) setRecentFiles(recent.flatMap((p, i) => i === index ? [to] : p === to ? [] : [p]))
+  database().prepare('UPDATE library SET local_path = ?, location = COALESCE(?, location) WHERE local_path = ?')
+    .run(to, location ? JSON.stringify(location) : null, from)
+}
+
+/**
+ * A book added by drag & drop or the open dialog: with sync on, it moves into the sync folder's Books
+ * (copied, then the original goes to the Trash) and the library uses the new path from then on.
+ * Returns the path to open.
+ */
+export async function adoptBook(filePath: string): Promise<string> {
+  const resolved = path.resolve(filePath)
+  if (!movesBooks() || !isEpub(resolved) || locate(resolved) || !(await exists(resolved))) return resolved
+  try {
+    const location = await copyBookToCloud(resolved)
+    const target = location ? resolveLocation(location) : null
+    if (!target) return resolved
+    repointBook(resolved, target, location)
+    // The copy is checked byte for byte; the original stays recoverable in the Trash.
+    await shell.trashItem(resolved).catch(error => console.warn('[Sync] kept the original, could not move it to the Trash:', error))
+    return target
+  } catch (error) {
+    console.error('[Sync] could not move the book into the sync folder:', error)
+    return resolved
+  }
+}
+
+/** A book that is no longer where the library remembers it: its copy in the sync folder, if there is one. */
+export async function findSyncedCopy(filePath: string): Promise<string | null> {
+  const resolved = path.resolve(filePath)
+  if (!isEnabled() || locate(resolved)) return null
+  const withCopy = 'SELECT location FROM library WHERE location IS NOT NULL AND'
+  type Row = { location: string }
+  // By the path it was opened from, or (once the library already uses the copy) by its file name if only one book has it.
+  const byName = () => database().prepare(`${withCopy} file_name = ? LIMIT 2`).all(path.basename(resolved)) as Row[]
+  const row = database().prepare(`${withCopy} local_path = ?`).get(resolved) as Row | undefined ?? (n => n.length === 1 ? n[0] : undefined)(byName())
+  const cloud = row ? resolveLocation(JSON.parse(row.location)) : null
+  if (!cloud || await exists(resolved) || await exists(stubOf(resolved))) return null
+  if (!(await exists(cloud) || await exists(stubOf(cloud)))) return null
+  repointBook(resolved, cloud, null)
+  return cloud
+}
+
+/**
+ * Books added before this: point the library at their copies in the sync folder (copying any not
+ * there yet), so moving or deleting an original no longer loses the book. Originals are left alone.
+ */
+async function adoptLibrary(): Promise<void> {
+  if (!movesBooks()) return
+  let changed = false
+  for (const original of getRecentFiles()) {
+    if (!isEpub(original) || locate(original)) continue
+    try {
+      let location: BookLocation | null = null
+      if (await exists(original)) location = await copyBookToCloud(original)
+      else {
+        const row = database().prepare('SELECT location FROM library WHERE local_path = ? AND location IS NOT NULL').get(original) as { location: string } | undefined
+        location = row ? JSON.parse(row.location) : null
+      }
+      const target = location ? resolveLocation(location) : null
+      if (!target || !(await exists(target) || await exists(stubOf(target)))) continue
+      repointBook(original, target, location)
+      changed = true
+    } catch (error) {
+      console.warn('[Sync] could not move a library book into the sync folder:', original, error)
+    }
+  }
+  if (changed) {
+    broadcast('sync:changed', { library: [] })
+    scheduleSync(1000)
   }
 }
 
@@ -420,6 +499,7 @@ function restart() {
   interval = isEnabled() ? setInterval(() => void syncNow().then(() => { if (!watcher) watchFolder() }), 60_000) : null
   if (isEnabled()) scheduleSync(500)
   broadcast('sync:status', getSyncStatus())
+  void adoptLibrary()
 }
 
 /** Data changes come in through these IPC channels; a sync follows shortly after. */
@@ -459,8 +539,9 @@ export function registerSyncHandlers(ipcMain: IpcMain) {
     restart()
     return getSyncStatus()
   })
-  ipcMain.handle('sync:set-copy-books', (_event, on: boolean) => {
+  ipcMain.handle('sync:set-copy-books', async (_event, on: boolean) => {
     config.set('copyBooks', Boolean(on))
+    await adoptLibrary()
     return getSyncStatus()
   })
 }

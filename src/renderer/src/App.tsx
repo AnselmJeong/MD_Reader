@@ -264,7 +264,7 @@ export default function App() {
         const filePath = window.api.utils.getPathForFile(file)
 
         if (filePath && (name.endsWith('.qmd') || name.endsWith('.md') || name.endsWith('.markdown') || name.endsWith('.txt') || name.endsWith('.epub'))) {
-          const result = await window.api.file.read(filePath)
+          const result = await window.api.file.import(filePath)
           setDocument(result)
           setShowHome(false)
         }

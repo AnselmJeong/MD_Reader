@@ -46,9 +46,9 @@ export function SyncSettings() {
           </div>
         : <>
             <Field><FieldLabel>동기화 폴더</FieldLabel><p className="text-sm break-all">{folderLabel}</p></Field>
-            <Field orientation="horizontal"><FieldLabel htmlFor="sync-copy-books">iCloud Drive 밖의 EPUB도 폴더에 복사</FieldLabel>
+            <Field orientation="horizontal"><FieldLabel htmlFor="sync-copy-books">새로 넣는 EPUB을 동기화 폴더로 옮기기</FieldLabel>
               <input id="sync-copy-books" type="checkbox" checked={status.copyBooks} onChange={e => run(() => window.api.sync.setCopyBooks(e.target.checked))} /></Field>
-            <FieldDescription>켜 두면 연 EPUB을 동기화 폴더의 Books에 한 번 복사해 다른 Mac의 최근 문서에도 나타납니다. iCloud Drive 안에 있는 책은 복사하지 않습니다.</FieldDescription>
+            <FieldDescription>켜 두면 끌어다 놓거나 열기로 추가한 EPUB을 동기화 폴더의 Books로 옮기고(원본은 휴지통으로), 서재도 그 경로를 씁니다. 이미 서재에 있는 책은 Books의 사본을 쓰도록 바꾸고 원본은 그대로 둡니다. iCloud Drive 안에 있는 책은 옮기지 않습니다.</FieldDescription>
             <p role="status" className="text-xs text-muted-foreground">
               {status.state === 'syncing' ? '동기화 중…' : `마지막 동기화: ${ago(status.lastSyncedAt)}`}
               {' · '}이 Mac: {status.deviceName}
