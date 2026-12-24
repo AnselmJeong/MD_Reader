@@ -28,9 +28,11 @@ export function computeRestingProfile(
   const ds = PAGE_W / segments;
   const points: CurvePoint[] = [];
 
-  // Gentle arch amplitude (~half of original bulge) to balance 3D depth with high legibility
-  const archAmp = curvature * (0.036 + stackHeight * 0.40);
+  // A thick stack lifts the page within a short climb out of the gutter; past it the page lies
+  // almost flat, so the block keeps its full height across its width and the lines stay level.
   const targetEndY = Math.max(0.016, stackHeight);
+  const climb = Math.min(0.72, Math.max(0.3, stackHeight * 1.35));
+  const archAmp = curvature * (0.036 + Math.min(stackHeight, 0.3) * 0.16);
 
   // First pass: evaluate raw y(u) and integrate arc-length-exact x(u)
   let x = sign * 0.005;
@@ -38,8 +40,9 @@ export function computeRestingProfile(
 
   for (let i = 0; i <= segments; i++) {
     const u = i / segments;
-    // Smooth, restrained rise from spine gutter -> gentle crown -> settle to stack fore-edge
-    const baseBlend = Math.pow(u, 0.78);
+    // Rise from spine gutter -> gentle crown -> settle to stack fore-edge
+    const rest = 1 - Math.min(1, u / climb);
+    const baseBlend = 1 - rest * rest;
     const baseY = SPINE_Y + (targetEndY - SPINE_Y) * baseBlend;
     const hump = Math.sin(Math.pow(u, 0.78) * Math.PI) * archAmp;
     // Subtle dip right at the spine crease
@@ -128,9 +131,25 @@ export function updateRestingPageGeometry(
   geo.computeBoundingSphere();
 }
 
+/** Rows from the top page down to the board in the walls of a page stack. */
+const STACK_ROWS = 8;
+/** How much block thickness one repeat of the page-edge texture covers. */
+const EDGE_TEXTURE_SPAN = 0.6;
+/** How far the lowest leaves reach out past the top one, per unit of stack height. */
+const STACK_FAN = 0.3;
+
+/**
+ * Where the lowest leaf of a stack ends. Leaves lower in an open block climb less out of the
+ * gutter, so they reach further out: this slant is what shows the block's thickness from above.
+ */
+export function stackBaseEndX(profile: CurvePoint[]): number {
+  const end = profile[profile.length - 1];
+  return Math.sign(end.x) * (Math.max(PAGE_W, Math.abs(end.x)) + 0.012 + end.y * STACK_FAN);
+}
+
 /**
  * Builds the 3 visible outer walls (top-edge, bottom-edge, and fore-edge) of a curved PageStack
- * extruded from `profile` down to the hardcover board (`y = 0`), with tapered fore-edge bevel.
+ * extruded from `profile` down to the hardcover board (`y = 0`), the leaves fanned out downwards.
  */
 export function buildPageStackGeometry(
   side: 'left' | 'right',
@@ -139,116 +158,47 @@ export function buildPageStackGeometry(
   const segX = profile.length - 1;
   const positions: number[] = [];
   const uvs: number[] = [];
+  const colors: number[] = [];
   const indices: number[] = [];
-
   const halfH = PAGE_H * 0.5;
-  const pushQuad = (
-    p0: [number, number, number],
-    p1: [number, number, number],
-    p2: [number, number, number],
-    p3: [number, number, number],
-    uv0: [number, number],
-    uv1: [number, number],
-    uv2: [number, number],
-    uv3: [number, number]
-  ) => {
+  const baseEndX = stackBaseEndX(profile);
+
+  const pushVertex = (p: CurvePoint, row: number, z: number, along: number) => {
+    const depth = row / STACK_ROWS;
+    const reach = 1 - (1 - depth) * (1 - depth);
+    const y = p.y + (0.002 - p.y) * depth;
+    positions.push(p.x + (baseEndX * p.s - p.x) * reach, y, z);
+    uvs.push(along, ((p.y - y) / EDGE_TEXTURE_SPAN));
+    // Darker where the block meets the board
+    const shade = 1 - 0.22 * Math.exp(-y * 28);
+    colors.push(shade, shade, shade);
+  };
+  /** A wall of (columns + 1) x (STACK_ROWS + 1) points, facing out of the block. */
+  const pushWall = (columns: number, flip: boolean, vertex: (column: number, row: number) => void) => {
     const base = positions.length / 3;
-    positions.push(...p0, ...p1, ...p2, ...p3);
-    uvs.push(...uv0, ...uv1, ...uv2, ...uv3);
-    indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
+    for (let column = 0; column <= columns; column++) {
+      for (let row = 0; row <= STACK_ROWS; row++) vertex(column, row);
+    }
+    for (let column = 0; column < columns; column++) {
+      for (let row = 0; row < STACK_ROWS; row++) {
+        const a = base + column * (STACK_ROWS + 1) + row;
+        const b = a + STACK_ROWS + 1;
+        if (flip) indices.push(a, b, b + 1, a, b + 1, a + 1);
+        else indices.push(a, a + 1, b + 1, a, b + 1, b);
+      }
+    }
   };
 
-  // Top edge (z = -halfH, normal -Z) and Bottom edge (z = +halfH, normal +Z)
-  for (let i = 0; i < segX; i++) {
-    const a = profile[i];
-    const b = profile[i + 1];
-    const u0 = i / segX;
-    const u1 = (i + 1) / segX;
-    // Slight natural outward taper toward bottom of stack
-    const sign = side === 'right' ? 1 : -1;
-    const taperA = sign * (a.s * 0.018);
-    const taperB = sign * (b.s * 0.018);
-
-    if (side === 'right') {
-      // Bottom edge (+Z)
-      pushQuad(
-        [a.x, a.y, halfH],
-        [a.x + taperA, 0.002, halfH],
-        [b.x + taperB, 0.002, halfH],
-        [b.x, b.y, halfH],
-        [u0, 0],
-        [u0, 1],
-        [u1, 1],
-        [u1, 0]
-      );
-      // Top edge (-Z)
-      pushQuad(
-        [b.x, b.y, -halfH],
-        [b.x + taperB, 0.002, -halfH],
-        [a.x + taperA, 0.002, -halfH],
-        [a.x, a.y, -halfH],
-        [u1, 0],
-        [u1, 1],
-        [u0, 1],
-        [u0, 0]
-      );
-    } else {
-      // Bottom edge (+Z)
-      pushQuad(
-        [b.x, b.y, halfH],
-        [b.x + taperB, 0.002, halfH],
-        [a.x + taperA, 0.002, halfH],
-        [a.x, a.y, halfH],
-        [u1, 0],
-        [u1, 1],
-        [u0, 1],
-        [u0, 0]
-      );
-      // Top edge (-Z)
-      pushQuad(
-        [a.x, a.y, -halfH],
-        [a.x + taperA, 0.002, -halfH],
-        [b.x + taperB, 0.002, -halfH],
-        [b.x, b.y, -halfH],
-        [u0, 0],
-        [u0, 1],
-        [u1, 1],
-        [u1, 0]
-      );
-    }
-  }
-
-  // Fore-edge (outer side of page stack)
+  const right = side === 'right';
   const end = profile[segX];
-  const sign = side === 'right' ? 1 : -1;
-  const endBottomX = end.x + sign * 0.018;
-  if (side === 'right') {
-    pushQuad(
-      [end.x, end.y, halfH],
-      [endBottomX, 0.002, halfH],
-      [endBottomX, 0.002, -halfH],
-      [end.x, end.y, -halfH],
-      [0, 0],
-      [0, 1],
-      [1, 1],
-      [1, 0]
-    );
-  } else {
-    pushQuad(
-      [end.x, end.y, -halfH],
-      [endBottomX, 0.002, -halfH],
-      [endBottomX, 0.002, halfH],
-      [end.x, end.y, halfH],
-      [0, 0],
-      [0, 1],
-      [1, 1],
-      [1, 0]
-    );
-  }
+  pushWall(segX, !right, (column, row) => pushVertex(profile[column], row, halfH, profile[column].s));
+  pushWall(segX, right, (column, row) => pushVertex(profile[column], row, -halfH, profile[column].s));
+  pushWall(1, !right, (column, row) => pushVertex(end, row, column === 0 ? halfH : -halfH, column));
 
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
   geo.setIndex(indices);
   geo.computeVertexNormals();
   return geo;
@@ -269,14 +219,23 @@ export function createHardcoverGroup(
   const boardW = PAGE_W + BOARD_OVERHANG;
   const boardH = PAGE_H + BOARD_OVERHANG * 2;
 
-  const boardGeo = new THREE.BoxGeometry(boardW, BOARD_THICKNESS, boardH);
+  // The face turned to the spine is left out: it is never seen, and seen edge-on from above it
+  // can flicker through the pages as thin lines. (Box faces come in the order +x, -x, ...)
+  const boardGeometry = (innerFace: 0 | 1) => {
+    const geometry = new THREE.BoxGeometry(boardW, BOARD_THICKNESS, boardH);
+    const index = Array.from(geometry.getIndex()!.array);
+    index.splice(innerFace * 6, 6);
+    geometry.clearGroups();
+    geometry.setIndex(index);
+    return geometry;
+  };
 
-  const leftBoard = new THREE.Mesh(boardGeo, clothMaterial);
+  const leftBoard = new THREE.Mesh(boardGeometry(0), clothMaterial);
   leftBoard.castShadow = true;
   leftBoard.receiveShadow = true;
   group.add(leftBoard);
 
-  const rightBoard = new THREE.Mesh(boardGeo, clothMaterial);
+  const rightBoard = new THREE.Mesh(boardGeometry(1), clothMaterial);
   rightBoard.castShadow = true;
   rightBoard.receiveShadow = true;
   group.add(rightBoard);
@@ -303,6 +262,14 @@ export function createHardcoverGroup(
   spineMesh.castShadow = true;
   spineMesh.receiveShadow = true;
   group.add(spineMesh);
+
+  // The folds of the leaves at the bottom of the gutter: paper, not cloth, shows between the pages
+  const foldGeo = new THREE.PlaneGeometry(1, PAGE_H);
+  foldGeo.rotateX(-Math.PI / 2);
+  const foldMesh = new THREE.Mesh(foldGeo, endpaperMaterial);
+  foldMesh.position.y = 0.006;
+  foldMesh.receiveShadow = true;
+  group.add(foldMesh);
 
   // Subtle decorative woven headbands at top and bottom of spine
   const headbandMat = new THREE.MeshStandardMaterial({
@@ -331,6 +298,14 @@ export function createHardcoverGroup(
     rightBoard.position.set(rightCenterX, -BOARD_THICKNESS * 0.5, 0);
     leftEndpaper.position.set(leftCenterX + 0.01, 0.001, 0);
     rightEndpaper.position.set(rightCenterX - 0.01, 0.001, 0);
+
+    // The boards move apart for a thick block: the spine is as wide as the gap between them.
+    const spineLeft = leftOuter + boardW - 0.045;
+    const spineRight = rightOuter - boardW + 0.045;
+    spineMesh.scale.x = Math.max(1, (spineRight - spineLeft) / spineW);
+    spineMesh.position.x = (spineLeft + spineRight) * 0.5;
+    foldMesh.scale.x = spineRight - spineLeft + 0.06;
+    foldMesh.position.x = spineMesh.position.x;
   };
 
   updateSpreadWidth(-PAGE_W, PAGE_W);

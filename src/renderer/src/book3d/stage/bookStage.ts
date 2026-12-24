@@ -7,6 +7,7 @@ import {
   createRestingPageGeometry,
   PAGE_H,
   PAGE_W,
+  stackBaseEndX,
   updateRestingPageGeometry,
   type CurvePoint
 } from './bookGeometry';
@@ -205,6 +206,7 @@ export class BookStage {
     this.pageEdgeMaterial = new THREE.MeshStandardMaterial({
       color: EDGE_TINT[initialDisplay.theme],
       map: getPageEdgeTexture(),
+      vertexColors: true,
       roughness: 0.92,
       metalness: 0.0
     });
@@ -587,8 +589,8 @@ export class BookStage {
   private rebuildBookThickness(spreadIndex: number): void {
     const totalPages = Math.max(2, this.getTotalPages());
     const totalSpreads = Math.max(1, Math.ceil(totalPages / 2));
-    // Balanced hardcover page block thickness (preserves 3D stack cues without lifting text too steeply)
-    const totalThickness = Math.min(0.38, Math.max(0.24, 0.23 + totalPages * 0.0009));
+    // Block thickness follows the page count, up to about 400 pages (thicker would tilt the text too much)
+    const totalThickness = Math.min(0.6, 0.14 + totalPages * 0.0012);
     const progress = totalSpreads <= 1 ? 0.5 : spreadIndex / (totalSpreads - 1);
 
     // Match reference image: early pages -> thin left stack, thick right stack
@@ -610,9 +612,7 @@ export class BookStage {
     this.rightStackMesh.geometry.dispose();
     this.rightStackMesh.geometry = newRightStack;
 
-    const leftEndX = this.leftProfile[this.leftProfile.length - 1].x;
-    const rightEndX = this.rightProfile[this.rightProfile.length - 1].x;
-    this.hardcover.updateSpreadWidth(leftEndX, rightEndX);
+    this.hardcover.updateSpreadWidth(stackBaseEndX(this.leftProfile), stackBaseEndX(this.rightProfile));
   }
 
   private refreshStaticPageTextures(): void {

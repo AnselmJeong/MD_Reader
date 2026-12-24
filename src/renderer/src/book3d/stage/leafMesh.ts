@@ -91,12 +91,6 @@ export class DeformableLeaf {
     const pos = this.geometry.getAttribute('position') as THREE.BufferAttribute;
     const ds = PAGE_W / SEG_X;
 
-    // Precompute resting endpoint tangent angles relative to +X for exact endpoint matching
-    const rightEnd = rightProfile[SEG_X];
-    const leftEnd = leftProfile[SEG_X];
-    const hRight = rightEnd.y;
-    const hLeft = leftEnd.y;
-
     let projectedMidX = 0;
 
     for (let iz = 0; iz <= SEG_Z; iz++) {
@@ -144,10 +138,8 @@ export class DeformableLeaf {
         }
 
         // Prevent clipping below the underlying resting stack height
-        const minClearanceY =
-          (tx >= 0 ? hRight : hLeft) * Math.min(1, s * 2.0) * (1 - localLift * 0.7) +
-          0.015 +
-          layerOffset;
+        const under = (tx >= 0 ? rightProfile : leftProfile)[Math.min(SEG_X, Math.round((Math.abs(tx) / PAGE_W) * SEG_X))];
+        const minClearanceY = under.y * Math.min(1, s * 6.0) + 0.015 + layerOffset;
         const safeTy = Math.max(minClearanceY, ty);
 
         // Exact resting target near t=0 or t=1 for seamless transition

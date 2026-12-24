@@ -123,23 +123,18 @@ export function getPageEdgeTexture(): THREE.CanvasTexture {
   };
 
   for (let y = 0; y < h; y += 2) {
-    const shade = Math.floor(210 + rand() * 34);
+    // Now and then a deeper gap between gatherings, so the leaves still read at a distance
+    const gap = rand() < 0.16;
+    const shade = Math.floor((gap ? 150 : 205) + rand() * 36);
     ctx.fillStyle = `rgb(${shade}, ${shade - 3}, ${shade - 9})`;
-    ctx.fillRect(0, y, w, 1);
+    ctx.fillRect(0, y, w, gap ? 2 : 1);
   }
-
-  // Slight darker bottom shadow near board
-  const grad = ctx.createLinearGradient(0, 0, 0, h);
-  grad.addColorStop(0, 'rgba(0,0,0,0.03)');
-  grad.addColorStop(0.5, 'rgba(0,0,0,0.0)');
-  grad.addColorStop(1, 'rgba(0,0,0,0.14)');
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, w, h);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.anisotropy = 8;
   tex.needsUpdate = true;
   sharedPageEdgeTexture = tex;
   return tex;
