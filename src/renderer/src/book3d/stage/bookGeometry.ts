@@ -212,7 +212,8 @@ export function createHardcoverGroup(
   endpaperMaterial: THREE.MeshStandardMaterial
 ): {
   group: THREE.Group;
-  updateSpreadWidth: (leftEndX: number, rightEndX: number) => void;
+  /** Returns the outer edges of the covers. */
+  updateSpreadWidth: (leftEndX: number, rightEndX: number) => [number, number];
 } {
   const group = new THREE.Group();
 
@@ -288,7 +289,7 @@ export function createHardcoverGroup(
   botHeadband.position.set(0, 0.012, PAGE_H * 0.5 + 0.004);
   group.add(botHeadband);
 
-  const updateSpreadWidth = (leftEndX: number, rightEndX: number) => {
+  const updateSpreadWidth = (leftEndX: number, rightEndX: number): [number, number] => {
     const leftOuter = Math.min(-PAGE_W + 0.06, leftEndX) - BOARD_OVERHANG;
     const rightOuter = Math.max(PAGE_W - 0.06, rightEndX) + BOARD_OVERHANG;
     const leftCenterX = leftOuter + boardW * 0.5;
@@ -306,6 +307,7 @@ export function createHardcoverGroup(
     spineMesh.position.x = (spineLeft + spineRight) * 0.5;
     foldMesh.scale.x = spineRight - spineLeft + 0.06;
     foldMesh.position.x = spineMesh.position.x;
+    return [leftOuter, rightOuter];
   };
 
   updateSpreadWidth(-PAGE_W, PAGE_W);
