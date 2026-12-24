@@ -6,6 +6,7 @@ import { registerIpcHandlers } from './ipc-handlers'
 import { closeChatSessionDb } from './chat-session-service'
 import { closeEpubAnnotationDb } from './epub-annotation-service'
 import { closeEpubReadingProgressDb } from './epub-reading-progress-service'
+import { closePdfReadingProgressDb } from './pdf-reading-progress-service'
 import { initializeAgentMemoryStartupRoutine } from './agent-memory-service'
 import { closeCommentaryDb } from './commentary-service'
 import { closeCoachDb } from './coach-store'
@@ -74,6 +75,7 @@ app.on('before-quit', (event) => {
   closeChatSessionDb()
   closeEpubAnnotationDb()
   closeEpubReadingProgressDb()
+  closePdfReadingProgressDb()
   closeCommentaryDb()
   closeCoachDb()
 })

@@ -55,6 +55,7 @@ import {
   saveEpubReadingProgress,
   SaveEpubReadingProgressParams
 } from './epub-reading-progress-service'
+import { savePdfReadingProgress, type SavePdfReadingProgressParams } from './pdf-reading-progress-service'
 
 const activeAiRequests = new Map<number, AbortController>()
 
@@ -73,7 +74,8 @@ export function registerIpcHandlers(): void {
     if (path.extname(filePath).toLowerCase() === '.epub') await syncBeforeOpen()
     const document = await readDocumentFile(filePath)
     await addRecentFile(filePath)
-    void noteDocumentOpened(document.documentHash, filePath, document.kind)
+    // PDFs stay on this Mac for now: the synced library only knows EPUB and Markdown.
+    if (document.kind !== 'pdf') void noteDocumentOpened(document.documentHash, filePath, document.kind)
     return document
   }
 
@@ -155,10 +157,11 @@ export function registerIpcHandlers(): void {
     const result = await dialog.showOpenDialog({
       properties: ['openFile'],
       filters: [
-        { name: 'Readable Documents', extensions: ['md', 'markdown', 'qmd', 'txt', 'epub'] },
+        { name: 'Readable Documents', extensions: ['md', 'markdown', 'qmd', 'txt', 'epub', 'pdf'] },
         { name: 'Markdown', extensions: ['md', 'markdown', 'txt'] },
         { name: 'Quarto', extensions: ['qmd'] },
-        { name: 'EPUB', extensions: ['epub'] }
+        { name: 'EPUB', extensions: ['epub'] },
+        { name: 'PDF', extensions: ['pdf'] }
       ]
     })
     if (result.canceled || result.filePaths.length === 0) return null
@@ -419,6 +422,8 @@ export function registerIpcHandlers(): void {
   ipcMain.handle('epub:progress:save', async (_event, params: SaveEpubReadingProgressParams) => {
     return saveEpubReadingProgress(params)
   })
+
+  ipcMain.handle('pdf:progress:save', (_event, params: SavePdfReadingProgressParams) => savePdfReadingProgress(params))
 
   // ─── Shell ───
   ipcMain.handle('shell:open-external', async (_event, url: string) => {

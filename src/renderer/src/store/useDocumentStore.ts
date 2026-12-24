@@ -2,7 +2,7 @@ import type { BibliographyResult } from '../../../shared/bibliography'
 import { create } from 'zustand'
 import type { FileReadResult } from '../global'
 
-export type DocumentKind = 'markdown' | 'epub'
+export type DocumentKind = 'markdown' | 'epub' | 'pdf'
 
 interface BaseDocumentTab {
   id: string
@@ -31,7 +31,19 @@ export interface EpubDocumentTab extends BaseDocumentTab {
   lastProgress: number | null
 }
 
-export type DocumentTab = MarkdownDocumentTab | EpubDocumentTab
+export interface PdfDocumentTab extends BaseDocumentTab {
+  kind: 'pdf'
+  bibContent: null
+  pdfBytes: Uint8Array
+  /** 1-based. */
+  currentPage: number
+  /** 0 until the PDF has been opened. */
+  pageCount: number
+  /** Null: the page is fitted to the window. */
+  zoom: number | null
+}
+
+export type DocumentTab = MarkdownDocumentTab | EpubDocumentTab | PdfDocumentTab
 
 interface DocumentState {
   tabs: DocumentTab[]
@@ -60,6 +72,8 @@ interface DocumentState {
     chapterLabel?: string | null,
     progress?: number | null
   ) => void
+  /** `content` is the text of the pages on screen, for the AI panel. */
+  updatePdf: (tabId: string, patch: Partial<Pick<PdfDocumentTab, 'content' | 'currentPage' | 'pageCount' | 'zoom'>>) => void
   markSaved: () => void
   clearDocument: () => void
   selectTab: (tabId: string) => void
@@ -97,6 +111,25 @@ function createDocumentTab(document: FileReadResult): DocumentTab {
       lastProgress: document.lastProgress ?? null,
       wordCount: words,
       readingTime,
+      isDirty: false
+    }
+  }
+
+  if (document.kind === 'pdf') {
+    return {
+      id: document.filePath,
+      filePath: document.filePath,
+      fileName,
+      kind: 'pdf',
+      content: '',
+      documentHash: document.documentHash,
+      bibContent: null,
+      pdfBytes: document.pdfBytes,
+      currentPage: document.lastPage,
+      pageCount: 0,
+      zoom: document.lastZoom,
+      wordCount: 0,
+      readingTime: 0,
       isDirty: false
     }
   }
@@ -170,6 +203,8 @@ export const useDocumentStore = create<DocumentState>((set) => ({
               lastProgress: tab.lastProgress
             }
           }
+          // The same PDF opened again: keep the copy that is already on screen, and its place.
+          if (tab.kind === 'pdf' && nextTab.kind === 'pdf' && tab.documentHash === nextTab.documentHash) return tab
           return nextTab
         })
         : [...state.tabs, nextTab]
@@ -231,6 +266,14 @@ export const useDocumentStore = create<DocumentState>((set) => ({
       if (state.activeTabId !== tabId) return { tabs }
       const active = tabs.find((tab) => tab.id === tabId) ?? null
       return { tabs, ...activeFields(active) }
+    })
+  },
+
+  updatePdf: (tabId, patch) => {
+    set((state) => {
+      const tabs = state.tabs.map((tab) => tab.id === tabId && tab.kind === 'pdf' ? { ...tab, ...patch } : tab)
+      if (state.activeTabId !== tabId) return { tabs }
+      return { tabs, ...activeFields(tabs.find((tab) => tab.id === tabId) ?? null) }
     })
   },
 

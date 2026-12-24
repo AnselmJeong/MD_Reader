@@ -14,7 +14,7 @@ interface CoverInfo { title: string | null; author: string | null; cover: string
 const filename = (path: string) => path.split('/').pop() || path
 const folder = (path: string) => path.split('/').slice(-2, -1)[0] || 'Local documents'
 const format = (path: string) => path.split('.').pop()?.toUpperCase() || 'DOC'
-const prettyName = (path: string) => filename(path).replace(/\.(epub|md|qmd|markdown|txt)$/i, '').replace(/[-_]/g, ' ')
+const prettyName = (path: string) => filename(path).replace(/\.(epub|pdf|md|qmd|markdown|txt)$/i, '').replace(/[-_]/g, ' ')
 const isImageFile = (file: File) => file.type.startsWith('image/') || /\.(jpe?g|png|webp|gif|heic|tiff?|bmp)$/i.test(file.name)
 const errorText = (e: unknown, fallback: string) => e instanceof Error ? e.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') || fallback : fallback
 const hue = (path: string) => [...path].reduce((sum, char) => (sum * 31 + char.charCodeAt(0)) % 360, 7)
@@ -184,9 +184,9 @@ export function WelcomeScreen({ onOpenFile, onDocumentOpened }: WelcomeScreenPro
             </span>}
             <button className="book-remove" onClick={() => void removeRecent([path])} aria-label={`${titleOf(path)} 최근 목록에서 제거`} title="최근 목록에서 제거 (파일은 지우지 않음)"><X /></button>
           </div>
-        })}</div> : <Empty><EmptyHeader><EmptyMedia variant="icon"><BookOpen /></EmptyMedia><EmptyTitle>{query ? '검색 결과가 없습니다' : '첫 문서를 열어보세요'}</EmptyTitle><EmptyDescription>{query ? '다른 문서 이름으로 검색해 주세요.' : 'Markdown, Quarto, EPUB을 한곳에서 읽고 질문하세요.'}</EmptyDescription></EmptyHeader>{!query && <Button variant="outline" onClick={onOpenFile}>문서 선택</Button>}</Empty>}
+        })}</div> : <Empty><EmptyHeader><EmptyMedia variant="icon"><BookOpen /></EmptyMedia><EmptyTitle>{query ? '검색 결과가 없습니다' : '첫 문서를 열어보세요'}</EmptyTitle><EmptyDescription>{query ? '다른 문서 이름으로 검색해 주세요.' : 'Markdown, Quarto, EPUB, PDF를 한곳에서 읽고 질문하세요.'}</EmptyDescription></EmptyHeader>{!query && <Button variant="outline" onClick={onOpenFile}>문서 선택</Button>}</Empty>}
       </FramePanel>
     </Frame>
-    <button className="home-dropzone" onClick={onOpenFile}><span><Upload /></span><div><strong>문서를 이곳에 놓으세요</strong><small>.md · .qmd · .epub · .txt</small></div><kbd>⌘O</kbd></button>
+    <button className="home-dropzone" onClick={onOpenFile}><span><Upload /></span><div><strong>문서를 이곳에 놓으세요</strong><small>.md · .qmd · .epub · .pdf · .txt</small></div><kbd>⌘O</kbd></button>
   </main>
 }

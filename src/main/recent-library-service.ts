@@ -139,7 +139,9 @@ async function markdownTitle(filePath: string): Promise<RecentFileCover> {
 }
 
 async function readCover(filePath: string): Promise<RecentFileCover> {
-  if (path.extname(filePath).toLowerCase() !== '.epub') return markdownTitle(filePath)
+  const extension = path.extname(filePath).toLowerCase()
+  if (extension === '.pdf') return { title: null, author: null, cover: null, documentId: sha256(await readFileTolerant(filePath)) }
+  if (extension !== '.epub') return markdownTitle(filePath)
   const buffer = await readFileTolerant(filePath)
   const [cover, documentId] = await Promise.all([epubCover(buffer), epubDocumentId(buffer)])
   return { ...cover, documentId }

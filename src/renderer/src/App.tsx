@@ -263,7 +263,7 @@ export default function App() {
         const name = file.name.toLowerCase()
         const filePath = window.api.utils.getPathForFile(file)
 
-        if (filePath && (name.endsWith('.qmd') || name.endsWith('.md') || name.endsWith('.markdown') || name.endsWith('.txt') || name.endsWith('.epub'))) {
+        if (filePath && (name.endsWith('.qmd') || name.endsWith('.md') || name.endsWith('.markdown') || name.endsWith('.txt') || name.endsWith('.epub') || name.endsWith('.pdf'))) {
           const result = await window.api.file.import(filePath)
           setDocument(result)
           setShowHome(false)
@@ -300,12 +300,13 @@ export default function App() {
       if (mod && e.shiftKey && e.key === 'T') { e.preventDefault(); toggleToC() }
       if (mod && e.key === 'f') { e.preventDefault(); setShowSearch(true) }
       if (mod && e.shiftKey && e.key === 'D') { e.preventDefault(); cycleTheme() }
+      if (kind === 'pdf') return // there ⌘= and ⌘- zoom the page
       if (mod && e.key === '=') { e.preventDefault(); setFontSize(fontSize + 1) }
       if (mod && e.key === '-') { e.preventDefault(); setFontSize(fontSize - 1) }
     }
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [showSettings, handleOpenFile, handleSaveFile, toggleChat, toggleToC, setShowSearch, cycleTheme, fontSize, setFontSize])
+  }, [showSettings, handleOpenFile, handleSaveFile, toggleChat, toggleToC, setShowSearch, cycleTheme, fontSize, setFontSize, kind])
 
   return (
     <div className="relative h-screen w-screen overflow-hidden bg-surface text-on-surface selection:bg-accent/20">
@@ -314,7 +315,7 @@ export default function App() {
         <Toolbar
           onOpenFile={handleOpenFile}
           onSaveFile={handleSaveFile}
-          canSave={Boolean(filePath && content !== null)}
+          canSave={Boolean(filePath && content !== null && kind !== 'pdf')}
           isDirty={isDirty}
         />
       </div>

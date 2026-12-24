@@ -16,6 +16,8 @@ import { useTextSelectionHighlight } from './hooks/useTextSelectionHighlight'
 import { useLinkTooltip } from './hooks/useLinkTooltip'
 import { useDocumentStore, type MarkdownDocumentTab } from '../../store/useDocumentStore'
 import { useUIStore } from '../../store/useUIStore'
+import { Pdf3DView } from './pdf/Pdf3DView'
+import { PdfDocumentView } from './pdf/PdfDocumentView'
 import { TocPanel } from './TocPanel'
 
 function getPrimaryHeading(content: string): string {
@@ -227,11 +229,15 @@ function MarkdownDocumentView({ tab }: { tab: MarkdownDocumentTab }) {
 export function DocumentReader() {
   const { activeTab } = useDocumentStore()
   const epubViewMode = useUIStore(state => state.epubViewMode)
+  const pdfViewMode = useUIStore(state => state.pdfViewMode)
 
   if (!activeTab) return null
   // Only one of the two is mounted: an epub.js rendition and a WebGL book together waste memory.
   if (activeTab.kind === 'epub') return epubViewMode === '3d'
     ? <Epub3DView key={activeTab.id} tab={activeTab} />
     : <EpubDocumentView tab={activeTab} />
+  if (activeTab.kind === 'pdf') return pdfViewMode === '3d'
+    ? <Pdf3DView key={activeTab.id} tab={activeTab} />
+    : <PdfDocumentView key={activeTab.id} tab={activeTab} />
   return <MarkdownDocumentView tab={activeTab} />
 }

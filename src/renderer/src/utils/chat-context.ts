@@ -11,7 +11,8 @@ function stripExtension(fileName: string): string {
 }
 
 export function getChatContextMeta(tab: DocumentTab | null): ChatContextMeta | null {
-  if (!tab) return null
+  // Conversations about a PDF are not saved yet (chat sessions only know Markdown and EPUB).
+  if (!tab || tab.kind === 'pdf') return null
 
   if (tab.kind === 'markdown') {
     return {
