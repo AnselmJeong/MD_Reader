@@ -18,6 +18,10 @@ export interface RecentFileCover {
   documentId?: string | null
   /** True when `cover` is one the user chose rather than the book's own. */
   customCover?: boolean
+  /** For a PDF: whether its first page was drawn as `cover` ('page'), or could not be ('none'). */
+  pageCover?: 'page' | 'none'
+  /** True when the window should draw the PDF's first page and hand it to `saveRecentPageCover`. */
+  wantsPageCover?: boolean
 }
 
 const STAT_TIMEOUT_MS = 2500
@@ -138,9 +142,11 @@ async function markdownTitle(filePath: string): Promise<RecentFileCover> {
   return { title, author, cover: null, documentId: sha256(content.replace(/\r\n/g, '\n')) }
 }
 
+const isPdf = (filePath: string) => path.extname(filePath).toLowerCase() === '.pdf'
+
 async function readCover(filePath: string): Promise<RecentFileCover> {
   const extension = path.extname(filePath).toLowerCase()
-  if (extension === '.pdf') return { title: null, author: null, cover: null, documentId: sha256(await readFileTolerant(filePath)) }
+  if (isPdf(filePath)) return { title: null, author: null, cover: null, documentId: sha256(await readFileTolerant(filePath)) }
   if (extension !== '.epub') return markdownTitle(filePath)
   const buffer = await readFileTolerant(filePath)
   const [cover, documentId] = await Promise.all([epubCover(buffer), epubDocumentId(buffer)])
@@ -154,10 +160,15 @@ async function saveCache(cacheFile: string, result: RecentFileCover) {
   } catch (error) { console.error('[Covers] Could not cache cover:', error) }
 }
 
-/** The book's own cover and metadata, cached by path, size and modification time. */
-async function loadCover(filePath: string): Promise<RecentFileCover> {
+/** A file's covers are cached by path, size and modification time. */
+async function coverKey(filePath: string): Promise<string> {
   const stat = await withTimeout(fs.stat(filePath), STAT_TIMEOUT_MS)
-  const key = createHash('sha1').update(`${path.resolve(filePath)}\0${stat.size}\0${stat.mtimeMs}`).digest('hex')
+  return createHash('sha1').update(`${path.resolve(filePath)}\0${stat.size}\0${stat.mtimeMs}`).digest('hex')
+}
+
+/** The book's own cover and metadata. */
+async function loadCover(filePath: string): Promise<RecentFileCover> {
+  const key = await coverKey(filePath)
   const cached = memoryCache.get(key)
   if (cached) return cached
   const cacheFile = path.join(coverDir(), `${key}.json`)
@@ -197,9 +208,28 @@ export async function getRecentFileCover(filePath: string): Promise<RecentFileCo
   try {
     const base = await loadCoverOnce(filePath)
     const custom = await readCustomCover(base.documentId)
-    return custom ? { ...base, cover: custom, customCover: true } : { ...base, customCover: false }
+    if (custom) return { ...base, cover: custom, customCover: true }
+    return { ...base, customCover: false, wantsPageCover: isPdf(filePath) && !base.pageCover }
   } catch (error) {
     console.error(`[Covers] Could not read cover for ${filePath}:`, error)
     return { title: null, author: null, cover: null }
   }
+}
+
+/** The bytes of a PDF in the library, for drawing its cover (PDFium runs in the window, not here). */
+export async function readRecentPdf(filePath: string): Promise<Buffer> {
+  if (!isPdf(filePath)) throw new Error('Not a PDF')
+  return readFileTolerant(filePath)
+}
+
+/** Keeps the drawn first page of a PDF as its cover; null if it could not be drawn, so that it is not tried again. */
+export async function saveRecentPageCover(filePath: string, image: string | null): Promise<RecentFileCover> {
+  if (!isPdf(filePath)) throw new Error('Not a PDF')
+  if (image !== null && !/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(image)) throw new Error('Not a cover image')
+  const base = await loadCoverOnce(filePath)
+  const key = await coverKey(filePath)
+  const result: RecentFileCover = { ...base, cover: image, pageCover: image ? 'page' : 'none' }
+  memoryCache.set(key, result)
+  await saveCache(path.join(coverDir(), `${key}.json`), result)
+  return getRecentFileCover(filePath)
 }

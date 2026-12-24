@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
 import { ArrowUpRight, BookOpen, FolderOpen, Search, Upload, Clock3, X, Trash2, CloudOff, FileQuestion, ImagePlus, RotateCcw } from 'lucide-react'
+import type { PdfEngine } from '@embedpdf/models'
 import { useDocumentStore } from '../store/useDocumentStore'
+import { renderPdfCover } from './DocumentReader/pdf/pdfCover'
+import { closePdfEngine, createPdfEngine } from './DocumentReader/pdf/pdfEngine'
 import { Button } from './ui/button'
 import { Badge } from './reui/badge'
 import { Frame, FrameHeader, FramePanel, FrameTitle } from './reui/frame'
@@ -9,7 +12,7 @@ import { Alert, AlertDescription } from './ui/alert'
 
 interface WelcomeScreenProps { onOpenFile: () => void; onDocumentOpened: () => void }
 type FileStatus = 'ok' | 'missing' | 'offline'
-interface CoverInfo { title: string | null; author: string | null; cover: string | null; customCover?: boolean }
+interface CoverInfo { title: string | null; author: string | null; cover: string | null; customCover?: boolean; wantsPageCover?: boolean }
 
 const filename = (path: string) => path.split('/').pop() || path
 const folder = (path: string) => path.split('/').slice(-2, -1)[0] || 'Local documents'
@@ -60,14 +63,32 @@ export function WelcomeScreen({ onOpenFile, onDocumentOpened }: WelcomeScreenPro
       setStatuses(new Map(statusCache))
       // Load covers one at a time: large EPUBs on a NAS should not all be read at once.
       void (async () => {
-        for (const { filePath, status } of infos) {
-          if (!active) return
-          if (status !== 'ok' || coverCache.has(filePath)) continue
-          const cover = await window.api.file.getRecentCover(filePath)
+        const show = (filePath: string, cover: CoverInfo) => {
           coverCache.set(filePath, cover)
           if (active) setCovers(new Map(coverCache))
         }
-      })()
+        for (const { filePath, status } of infos) {
+          if (!active) return
+          if (status !== 'ok' || coverCache.has(filePath)) continue
+          show(filePath, await window.api.file.getRecentCover(filePath))
+        }
+        // Then the PDFs that have no cover yet: their first page is drawn once and kept.
+        const undrawn = infos.filter(({ filePath, status }) => status === 'ok' && coverCache.get(filePath)?.wantsPageCover)
+        if (!undrawn.length || !active) return
+        let engine: PdfEngine<Blob> | null = null
+        try {
+          engine = await createPdfEngine()
+          for (const { filePath } of undrawn) {
+            if (!active) return
+            const bytes = await window.api.file.readRecentPdf(filePath)
+            const image = await renderPdfCover(engine, filePath, bytes).catch(cause => {
+              console.error('[Covers] Could not draw the first page of a PDF:', cause)
+              return null
+            })
+            show(filePath, await window.api.file.saveRecentPageCover(filePath, image))
+          }
+        } finally { if (engine) closePdfEngine(engine) }
+      })().catch(cause => console.error('[Covers] Could not load covers:', cause))
     }).catch(console.error)
     return () => { active = false }
   }, [recentFiles, coverReload])
@@ -98,6 +119,7 @@ export function WelcomeScreen({ onOpenFile, onDocumentOpened }: WelcomeScreenPro
       if (!next) return
       coverCache.set(path, next)
       setCovers(new Map(coverCache))
+      if (next.wantsPageCover) setCoverReload(n => n + 1)
     } catch (e) {
       setError({ message: errorText(e, '커버를 바꾸지 못했습니다.') })
     } finally { setCoverBusy(null) }
