@@ -55,7 +55,7 @@ export function SettingsModal({ onClose }: SettingsModalProps) {
     enabled: true,
     extractionEnabled: true,
     runtimeInjectionEnabled: true,
-    hindsightBaseUrl: 'https://hindsight.ecoplay.cloud',
+    hindsightBaseUrl: 'http://127.0.0.1:8888',
     hindsightApiKey: '',
     hindsightBankId: 'MD-reader',
     extractorModel: ''
@@ -240,7 +240,7 @@ export function SettingsModal({ onClose }: SettingsModalProps) {
                 <Field orientation="horizontal"><FieldLabel htmlFor="memory-enable">메모리 사용</FieldLabel><input id="memory-enable" type="checkbox" checked={memoryDraft.enabled} onChange={e => setMemoryDraft(d => ({...d, enabled: e.target.checked}))} /></Field>
                 <Field orientation="horizontal"><FieldLabel htmlFor="memory-extract">대화 종료 시 인사이트 추출</FieldLabel><input id="memory-extract" type="checkbox" checked={memoryDraft.extractionEnabled} onChange={e => setMemoryDraft(d => ({...d, extractionEnabled: e.target.checked}))} /></Field>
                 <Field orientation="horizontal"><FieldLabel htmlFor="memory-chat">대화에 메모리 활용</FieldLabel><input id="memory-chat" type="checkbox" checked={memoryDraft.runtimeInjectionEnabled} onChange={e => setMemoryDraft(d => ({...d, runtimeInjectionEnabled: e.target.checked}))} /></Field>
-                <Field><FieldLabel htmlFor="memory-server">Hindsight 서버 주소</FieldLabel><Input id="memory-server" aria-label="Hindsight Server URL" value={memoryDraft.hindsightBaseUrl} onChange={e => setMemoryDraft(d => ({...d, hindsightBaseUrl: e.target.value}))} placeholder="https://hindsight.ecoplay.cloud" /><FieldDescription>/dashboard 없이 서버 주소를 입력하세요.</FieldDescription></Field>
+                <Field><FieldLabel htmlFor="memory-server">Hindsight 서버 주소</FieldLabel><Input id="memory-server" aria-label="Hindsight Server URL" value={memoryDraft.hindsightBaseUrl} onChange={e => setMemoryDraft(d => ({...d, hindsightBaseUrl: e.target.value}))} placeholder="http://127.0.0.1:8888" /><FieldDescription>/dashboard 없이 서버 주소를 입력하세요.</FieldDescription></Field>
                 <Field><FieldLabel htmlFor="memory-key">Hindsight API Key {memoryStatus?.settings.hasHindsightApiKey ? '(saved)' : ''}</FieldLabel><Input id="memory-key" type="password" autoComplete="off" value={memoryDraft.hindsightApiKey} onChange={e => setMemoryDraft(d => ({...d, hindsightApiKey: e.target.value}))} placeholder={memoryStatus?.settings.hasHindsightApiKey ? '비워 두면 저장된 키를 유지합니다' : '인증 서버에서만 필요합니다'} /></Field>
                 <Field orientation="horizontal"><input id="clear-memory-key" type="checkbox" checked={clearMemoryKey} onChange={e => setClearMemoryKey(e.target.checked)} /><FieldLabel htmlFor="clear-memory-key">저장된 API 키 지우기</FieldLabel></Field>
                 <Field><FieldLabel htmlFor="memory-bank">메모리 뱅크</FieldLabel><Input id="memory-bank" value={memoryDraft.hindsightBankId} onChange={e => setMemoryDraft(d => ({...d, hindsightBankId: e.target.value}))} /></Field>

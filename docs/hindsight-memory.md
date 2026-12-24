@@ -1,6 +1,14 @@
-# Hindsight memory — 2026-10-16
+# Hindsight memory — 2026-12-23
 
-The installed MD Reader uses `https://hindsight.ecoplay.cloud`, bank ID **MD-reader**. The original localhost address below describes the initial setup only. The existing `hindsight-local` server was healthy; the bank was created and a real, explicitly requested provider/memory preference was retained and recalled. The server and other banks were not reconfigured.
+MD Reader uses the local API at `http://127.0.0.1:8888` with bank **MD-reader**.
+The old unauthenticated ecoplay default migrates on launch. An explicit key or
+another endpoint is preserved. The Control Plane now requires a browser login.
+The coach reads at most one source-labelled insight for each deck group.
+Simultaneous requests share one lookup and the week-long cache key includes the
+server, bank, book, chapter and deck keys. Old unfiltered cache entries are ignored.
+Existing curated documents need the reading-insight tag. Update tags with
+add_tags after checking the source metadata. Changes may rebuild observations.
+App setup and reading-profile notes are excluded from the learning query.
 
 Settings → Hindsight Memory exposes Server URL, Memory Bank ID, optional bearer API key, key clearing, extraction/injection toggles, and the subscription extractor model. Save & Connect creates the bank if absent. Server URLs support reverse-proxy path prefixes. API keys stay in the main process and status exposes only a saved-key boolean. Environment overrides are `MD_READER_HINDSIGHT_BASE_URL`, `MD_READER_HINDSIGHT_API_KEY`, `MD_READER_HINDSIGHT_BANK_ID`.
 
@@ -8,8 +16,8 @@ Settings → Hindsight Memory exposes Server URL, Memory Bank ID, optional beare
 
 1. Conversations remain in local SQLite. On session finalization, GPT/Claude subscription extraction separates stable USER profile entries, proposed SOUL directives, and reusable insights.
 2. USER.md remains local; SOUL changes remain in the review queue.
-3. Curated insights use `POST /v1/default/banks/{bank_id}/memories` with synchronous completion, per-insight deterministic document IDs, provenance, string-valued metadata and the `md-reader` tag. Whole transcripts/documents are not retained.
-4. Chat uses `/memories/recall`, a low budget and 1,200-token maximum. The resulting bounded block joins the local profile context. Recall has a 20-second deadline and respects chat cancellation; an unavailable server does not prevent document chat.
+3. Curated insights use `POST /v1/default/banks/{bank_id}/memories` with synchronous completion, per-insight deterministic document IDs, provenance, string-valued metadata and the `md-reader` and `reading-insight` tags. Whole transcripts/documents are not retained.
+4. Chat uses `/memories/recall`, a low budget and 900-token maximum. Both chat and coach request world and experience facts matching reading-insight with all_strict and a reranker floor of 0.1. The resulting bounded block joins the local profile context. Recall has a 20-second deadline and respects chat cancellation; an unavailable server does not prevent document chat.
 5. Failed Hindsight retains remain in the SQLite audit table and retry on the next successful startup. A stable document ID prevents retry-created documents with new IDs. Health uses bank stats without an LLM recall.
 
 ## Migration

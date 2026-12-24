@@ -40,7 +40,7 @@ app.whenReady().then(async () => {
     const { migrateAgentMemorySchema } = require('../src/main/chat-session-service')
     const initial = getAgentMemorySettings()
     assert.equal(initial.hindsightBankId, 'MD-reader'); assert.equal(initial.enabled, false)
-    assert.equal(initial.hindsightApiKey, ''); assert.equal(initial.hindsightBaseUrl, 'https://hindsight.ecoplay.cloud')
+    assert.equal(initial.hindsightApiKey, ''); assert.equal(initial.hindsightBaseUrl, 'http://127.0.0.1:8888')
     assert.doesNotMatch(readFileSync(join(root, 'agent-memory-settings.json'), 'utf8'), /old-secret|mem0|old-user/)
     console.log('PASS legacy settings migration preserves toggles and removes retired credentials')
     const address = server.address() as any
@@ -75,11 +75,14 @@ app.whenReady().then(async () => {
     const second = await retainHindsightMemory(settings, params)
     assert.equal(first.memoryId, second.memoryId)
     const item = requests.at(-1).body.items[0]
+    assert.deepEqual(item.tags, ['md-reader', 'reading-insight'])
     assert.equal(item.metadata.confidence, '0.9'); assert.equal(item.metadata.tags, '["reading"]'); assert.equal(item.metadata.chapter, undefined)
     assert.equal(requests.at(-1).body.async, false)
     const recalled = await recallHindsight(settings, 'preferences')
+    assert.deepEqual(requests.at(-1).body.tags, ['reading-insight'])
+    assert.equal(requests.at(-1).body.tags_match, 'all_strict')
     assert.equal(recalled.length, 1); assert.equal(recalled[0].memory, params.content)
-    assert.equal(requests.at(-1).body.max_tokens, 1200)
+    assert.equal(requests.at(-1).body.max_tokens, 900)
     console.log('PASS synchronous retain confirmation, stable document IDs, string metadata and recall')
     const remote = { ...settings, hindsightBaseUrl: `http://127.0.0.1:${address.port}/control` }
     requests.length = 0

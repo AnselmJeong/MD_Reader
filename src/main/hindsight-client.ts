@@ -95,14 +95,17 @@ export async function retainHindsightMemory(settings: AgentMemorySettings, param
     async: false,
     items: [{ content: params.content, document_id: documentId, metadata,
       context: params.context ?? 'Curated reading insight from an MD Reader conversation; preserve uncertainty and provenance.',
-      tags: ['md-reader'], ...(metadata.created_at ? { timestamp: metadata.created_at } : {}) }]
+      tags: ['md-reader', params.documentId === 'md-reader-coach-profile' ? 'reading-profile' : 'reading-insight'], ...(metadata.created_at ? { timestamp: metadata.created_at } : {}) }]
   }, undefined, 120000)
   if (result.success !== true || result.async !== false || result.items_count !== 1) throw new Error('Hindsight did not confirm completed retention')
   return { memoryId: documentId }
 }
 
 export async function recallHindsight(settings: AgentMemorySettings, query: string, limit = 5, signal?: AbortSignal): Promise<HindsightMemoryResult[]> {
-  const data = await request(settings, '/memories/recall', 'POST', { query, budget: 'low', max_tokens: 1200 }, signal, 20000)
+  const data = await request(settings, '/memories/recall', 'POST', {
+    query, budget: 'low', max_tokens: 900, tags: ['reading-insight'], tags_match: 'all_strict',
+    types: ['world', 'experience'], min_scores: { reranker: 0.1 }
+  }, signal, 20000)
   if (!Array.isArray(data.results)) throw new Error('Invalid Hindsight recall response')
   return data.results.filter((item: any) => typeof item.text === 'string' && item.text.trim())
     .slice(0, limit).map((item: any) => ({ id: item.id, memory: item.text, metadata: item.metadata }))
