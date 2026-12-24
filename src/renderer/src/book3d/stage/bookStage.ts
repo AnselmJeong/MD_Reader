@@ -54,6 +54,7 @@ export class BookStage {
   private camera: THREE.PerspectiveCamera;
   private textureCache: PageTextureCache;
   private doc: BookDocument | null = null;
+  private pageHeight = PAGE_H;
 
   private bookGroup = new THREE.Group();
   private hardcover: ReturnType<typeof createHardcoverGroup>;
@@ -150,7 +151,7 @@ export class BookStage {
 
     // 2. Scene & Narrow-FOV Camera (20° matching studio reference photo)
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(STAGE_BG[initialDisplay.theme]);
+    this.scene.background = new THREE.Color(STAGE_BG[initialDisplay.surroundings ?? initialDisplay.theme]);
 
     this.camera = new THREE.PerspectiveCamera(20, 1, 0.5, 45);
     this.camera.position.set(0, 10.6, 2.55);
@@ -189,6 +190,7 @@ export class BookStage {
 
     // 4. Texture Cache
     this.textureCache = new PageTextureCache(this.renderer.capabilities.getMaxAnisotropy(), 14);
+    this.textureCache.setTheme(initialDisplay.theme);
 
     // 5. Hardcover & Page Stacks
     this.clothMaterial = new THREE.MeshStandardMaterial({
@@ -309,6 +311,9 @@ export class BookStage {
 
   public setDocument(doc: BookDocument, initialPage = 0): void {
     this.doc = doc;
+    // Pages keep their width; the whole book is made as tall as the document's pages are.
+    this.pageHeight = PAGE_W / Math.max(0.4, Math.min(2.5, doc.getPageAspectRatio()));
+    this.bookGroup.scale.z = this.pageHeight / PAGE_H;
     this.textureCache.setDocument(doc);
     this.updateTextureResolution();
 
@@ -548,15 +553,16 @@ export class BookStage {
     this.displaySettings = { ...settings };
 
     // Theme updates
-    this.scene.background = new THREE.Color(STAGE_BG[settings.theme]);
+    this.scene.background = new THREE.Color(STAGE_BG[settings.surroundings ?? settings.theme]);
     this.endpaperMaterial.color.setHex(ENDPAPER_COLOR[settings.theme]);
     this.pageEdgeMaterial.color.setHex(EDGE_TINT[settings.theme]);
     this.clothMaterial.color.set(settings.bindingColor);
 
     const isDark = settings.theme === 'dark';
-    this.hemiLight.intensity = isDark ? 1.12 : 1.24;
-    this.keyLight.intensity = isDark ? 1.08 : 1.52;
-    this.deskShadowMat.opacity = isDark ? 0.36 : 0.21;
+    const isDarkRoom = (settings.surroundings ?? settings.theme) === 'dark';
+    this.hemiLight.intensity = isDarkRoom ? 1.12 : 1.24;
+    this.keyLight.intensity = isDarkRoom ? 1.08 : 1.52;
+    this.deskShadowMat.opacity = isDarkRoom ? 0.36 : 0.21;
 
     // Paper shader uniforms across resting pages & all pool leaves
     const bleedVal = settings.bleedThrough ? settings.bleedStrength : 0.0;
@@ -701,7 +707,7 @@ export class BookStage {
 
     // Fit full open book (or single page) cleanly within safe margins between top/bottom bars
     const targetW = this.layoutMode === 'spread' ? PAGE_W * 2.26 : PAGE_W * 1.18;
-    const targetH = PAGE_H * 1.30;
+    const targetH = this.pageHeight * 1.30;
 
     const distForH = targetH / (2 * tanHalfV);
     const distForW = targetW / (2 * tanHalfH);

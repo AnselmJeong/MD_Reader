@@ -90,7 +90,8 @@ export function ReadingPaneHeader({
   )
 }
 
-export function ReadingSensesPanel() {
+/** `pageOnly`: the document's own type cannot be changed (a PDF), only the paper. */
+export function ReadingSensesPanel({ pageOnly = false }: { pageOnly?: boolean } = {}) {
   const {
     theme,
     fontSize,
@@ -166,6 +167,7 @@ export function ReadingSensesPanel() {
         </header>
 
         <div className="reading-senses-content">
+          {!pageOnly && <>
           <label className="reading-setting">
             <span>
               <strong>본문 글꼴</strong>
@@ -233,6 +235,7 @@ export function ReadingSensesPanel() {
               onChange={(event) => setContentWidth(Number(event.target.value))}
             />
           </label>
+          </>}
 
           <section className="reading-setting">
             <span><strong>판면</strong><output>종이와 잉크</output></span>

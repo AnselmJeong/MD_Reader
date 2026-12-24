@@ -1,6 +1,8 @@
 export type EpubSpreadMode = 'none' | 'always' | 'comments'
 /** 2D: epub.js pages (all study tools). 3D: a hardcover book for relaxed reading. */
 export type EpubViewMode = '2d' | '3d'
+export type PdfViewMode = '2d' | '3d'
+export type PdfLayout = 'paged' | 'continuous'
 export interface ReaderLayout {
   chatWidth: number
   showChat: boolean
@@ -8,10 +10,15 @@ export interface ReaderLayout {
   focusMode: boolean
   epubSpreadMode: EpubSpreadMode
   epubViewMode: EpubViewMode
+  pdfViewMode: PdfViewMode
+  /** Turning page by page, or scrolling through all of them. */
+  pdfLayout: PdfLayout
+  pdfTwoPages: boolean
 }
 
 export const defaultReaderLayout: ReaderLayout = {
-  chatWidth: 320, showChat: true, showToC: false, focusMode: false, epubSpreadMode: 'always', epubViewMode: '2d'
+  chatWidth: 320, showChat: true, showToC: false, focusMode: false, epubSpreadMode: 'always', epubViewMode: '2d',
+  pdfViewMode: '2d', pdfLayout: 'paged', pdfTwoPages: false
 }
 
 export function restoreReaderLayout(value: unknown): ReaderLayout {
@@ -22,6 +29,9 @@ export function restoreReaderLayout(value: unknown): ReaderLayout {
     showToC: typeof data.showToC === 'boolean' ? data.showToC : false,
     focusMode: typeof data.focusMode === 'boolean' ? data.focusMode : false,
     epubSpreadMode: ['none', 'always', 'comments'].includes(data.epubSpreadMode ?? '') ? data.epubSpreadMode! : 'always',
-    epubViewMode: data.epubViewMode === '3d' ? '3d' : '2d'
+    epubViewMode: data.epubViewMode === '3d' ? '3d' : '2d',
+    pdfViewMode: data.pdfViewMode === '3d' ? '3d' : '2d',
+    pdfLayout: data.pdfLayout === 'continuous' ? 'continuous' : 'paged',
+    pdfTwoPages: data.pdfTwoPages === true
   }
 }

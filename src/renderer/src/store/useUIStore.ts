@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
-import { defaultReaderLayout, restoreReaderLayout, type ReaderLayout, type EpubSpreadMode, type EpubViewMode } from '../../../shared/reader-layout'
+import { defaultReaderLayout, restoreReaderLayout, type ReaderLayout, type EpubSpreadMode, type EpubViewMode, type PdfLayout, type PdfViewMode } from '../../../shared/reader-layout'
 
 interface UIState extends ReaderLayout {
   showSettings: boolean
@@ -21,6 +21,9 @@ interface UIState extends ReaderLayout {
   setChatWidth: (width: number) => void
   setEpubSpreadMode: (mode: EpubSpreadMode) => void
   setEpubViewMode: (mode: EpubViewMode) => void
+  setPdfViewMode: (mode: PdfViewMode) => void
+  setPdfLayout: (layout: PdfLayout) => void
+  setPdfTwoPages: (twoPages: boolean) => void
 }
 
 export const useUIStore = create<UIState>()(persist((set) => ({
@@ -48,10 +51,15 @@ export const useUIStore = create<UIState>()(persist((set) => ({
   setSelectedText: (text) => set({ selectedText: text }),
   setChatWidth: (width) => set({ chatWidth: restoreReaderLayout({ chatWidth: width }).chatWidth }),
   setEpubSpreadMode: (mode) => set({ epubSpreadMode: mode }),
-  setEpubViewMode: (mode) => set({ epubViewMode: mode })
+  setEpubViewMode: (mode) => set({ epubViewMode: mode }),
+  setPdfViewMode: (mode) => set({ pdfViewMode: mode }),
+  setPdfLayout: (layout) => set({ pdfLayout: layout }),
+  setPdfTwoPages: (twoPages) => set({ pdfTwoPages: twoPages })
 }), {
   name: 'md-reader-layout',
   version: 1,
-  partialize: ({ chatWidth, showChat, showToC, focusMode, epubSpreadMode, epubViewMode }) => ({ chatWidth, showChat, showToC, focusMode, epubSpreadMode, epubViewMode }),
+  partialize: ({ chatWidth, showChat, showToC, focusMode, epubSpreadMode, epubViewMode, pdfViewMode, pdfLayout, pdfTwoPages }) => ({
+    chatWidth, showChat, showToC, focusMode, epubSpreadMode, epubViewMode, pdfViewMode, pdfLayout, pdfTwoPages
+  }),
   merge: (saved, current) => ({ ...current, ...restoreReaderLayout(saved) })
 }))

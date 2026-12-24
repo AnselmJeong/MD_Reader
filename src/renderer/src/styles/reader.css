@@ -897,3 +897,33 @@
 .chat-image-hint { margin-top: 7px; font-size: 11px; color: var(--color-on-surface-muted); }
 .chat-image-warning { margin: 8px 0; padding: 8px 10px; border-radius: 6px; background: var(--color-surface-alt); border: 1px solid var(--hair-2); color: var(--color-on-surface); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
 .chat-composer-dragging { outline: 2px solid var(--accent); outline-offset: -3px; }
+
+/* PDF, 2D: the pages scroll above a row of controls, so nothing covers the print. */
+.pdf-reading-stage { --pdf-paper: #fff; }
+[data-theme='sepia'] .pdf-reading-stage { --pdf-paper: #f4ecd8; }
+[data-theme='dark'] .pdf-reading-stage { --pdf-paper: #dedbd3; }
+
+.pdf-reading-viewport { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.pdf-surface { position: relative; flex: 1; min-height: 0; overflow: hidden; }
+.pdf-viewport { width: 100%; height: 100%; overflow: auto; overscroll-behavior: contain; }
+.pdf-paginated-viewport { display: flex; flex-direction: column; }
+.pdf-spread { position: relative; flex: 0 0 auto; margin: auto; }
+.pdf-continuous-content { position: relative; margin: 0 auto; }
+.pdf-continuous-pages { display: flex; min-width: fit-content; flex-direction: column; align-items: center; }
+.pdf-continuous-item { display: flex; justify-content: center; }
+.pdf-page { position: absolute; box-shadow: var(--shadow-sm); }
+.pdf-sheet { background: var(--pdf-paper); isolation: isolate; }
+.pdf-page-tiles { position: absolute; inset: 0; overflow: hidden; pointer-events: none; user-select: none; }
+/* White in the PDF takes the paper's colour. */
+.pdf-page-tiles img { mix-blend-mode: multiply; }
+
+.pdf-controls { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 14px; padding: 5px 12px; border-top: 1px solid var(--reader-line); }
+.reading-stage.focus-mode .pdf-controls { display: none; }
+.pdf-controls > div { display: flex; align-items: center; gap: 2px; }
+.pdf-controls button { min-width: 28px; padding: 5px 9px; border-radius: 999px; color: var(--reader-ink-soft); font-size: 11px; font-weight: 600; line-height: 1; }
+.pdf-controls button:hover:not(:disabled) { background: var(--reader-line); color: var(--reader-ink); }
+.pdf-controls button.active { background: var(--reader-ink); color: var(--reader-paper); }
+.pdf-controls button:disabled { opacity: .35; }
+.pdf-zoom-level { min-width: 48px !important; font-variant-numeric: tabular-nums; }
+.pdf-page-input { display: flex; align-items: center; gap: 4px; color: var(--reader-ink-soft); font-size: 11px; font-variant-numeric: tabular-nums; }
+.pdf-page-input input { width: 40px; padding: 2px 4px; border: 1px solid var(--reader-line); border-radius: 5px; background: var(--reader-paper); color: var(--reader-ink); text-align: center; }

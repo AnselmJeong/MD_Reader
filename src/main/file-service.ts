@@ -3,6 +3,7 @@ import path from 'path'
 import { createHash } from 'crypto'
 import { SimpleStore } from './simple-store'
 import { getEpubReadingProgress } from './epub-reading-progress-service'
+import { getPdfReadingProgress } from './pdf-reading-progress-service'
 import { readBibliography } from './bibliography-service'
 import type { BibliographyResult } from '../shared/bibliography'
 import { readCommentaryEpub } from './commentary-epub'
@@ -31,6 +32,16 @@ export type DocumentFileResult =
       lastChapterHref: string | null
       lastChapterLabel: string | null
       lastProgress: number | null
+      bibContent: null
+    }
+  | {
+      kind: 'pdf'
+      filePath: string
+      content: string
+      documentHash: string
+      pdfBytes: Uint8Array
+      lastPage: number
+      lastZoom: number | null
       bibContent: null
     }
 
@@ -86,6 +97,22 @@ export async function readDocumentFile(filePath: string): Promise<DocumentFileRe
     }
   }
 
+  if (extension === '.pdf') {
+    const pdfBytes = await readFileTolerant(filePath)
+    const documentHash = createHash('sha256').update(pdfBytes).digest('hex')
+    const progress = getPdfReadingProgress(documentHash, filePath)
+    return {
+      kind: 'pdf',
+      filePath,
+      content: '',
+      documentHash,
+      pdfBytes,
+      lastPage: progress?.page ?? 1,
+      lastZoom: progress?.zoom ?? null,
+      bibContent: null
+    }
+  }
+
   const { content, ...bibliography } = await readFileWithBib(filePath)
   return {
     kind: 'markdown',
@@ -98,6 +125,7 @@ export async function readDocumentFile(filePath: string): Promise<DocumentFileRe
 
 export async function writeFileContent(filePath: string, content: string): Promise<void> {
   if (path.extname(filePath).toLowerCase() === '.epub') throw new Error('EPUB은 주석 포함 저장 기능을 사용해 주세요.')
+  if (path.extname(filePath).toLowerCase() === '.pdf') throw new Error('PDF 파일은 고쳐 쓰지 않습니다.')
   await fs.writeFile(filePath, content, 'utf-8')
 }
 

@@ -2,7 +2,7 @@ import { useDocumentStore } from '../store/useDocumentStore'
 import { useSettingsStore } from '../store/useSettingsStore'
 
 export function StatusBar() {
-  const { fileName, kind, wordCount, readingTime, isDirty } = useDocumentStore()
+  const { fileName, kind, wordCount, readingTime, isDirty, activeTab } = useDocumentStore()
   const { fontSize, theme } = useSettingsStore()
   return (
     <div className="small-caps flex h-6 items-center justify-between border-t border-border bg-surface-alt px-4 text-on-surface-muted select-none">
@@ -18,12 +18,14 @@ export function StatusBar() {
                 <span>·</span>
               </>
             )}
-            <span className="shrink-0">{wordCount.toLocaleString()} Words</span>
-            <span>·</span>
-            <span className="shrink-0">≈ {readingTime} Min</span>
+            {activeTab?.kind === 'pdf' ? <span className="shrink-0">{activeTab.pageCount.toLocaleString()} Pages</span> : <>
+              <span className="shrink-0">{wordCount.toLocaleString()} Words</span>
+              <span>·</span>
+              <span className="shrink-0">≈ {readingTime} Min</span>
+            </>}
           </>
         ) : (
-          <span className="shrink-0">No Document Open · Drop .MD, .QMD Or .EPUB To Begin</span>
+          <span className="shrink-0">No Document Open · Drop .MD, .QMD, .EPUB Or .PDF To Begin</span>
         )}
       </div>
       <div className="flex shrink-0 items-center gap-3">

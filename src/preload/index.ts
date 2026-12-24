@@ -7,7 +7,7 @@ import type { ChatImage, ModelVisionInfo } from '../shared/chat-images'
 import type { ChatRequestOptions } from '../shared/chat-request-options'
 import { contextBridge, ipcRenderer, IpcRendererEvent, webUtils } from 'electron'
 
-export type DocumentKind = 'markdown' | 'epub'
+export type DocumentKind = 'markdown' | 'epub' | 'pdf'
 
 export type FileReadResult =
   | (BibliographyResult & {
@@ -28,6 +28,27 @@ export type FileReadResult =
       lastProgress?: number | null
       bibContent?: null
     }
+  | {
+      kind: 'pdf'
+      filePath: string
+      content: string
+      documentHash: string
+      pdfBytes: Uint8Array
+      /** 1-based page to open at. */
+      lastPage: number
+      /** Null: fit the page to the window. */
+      lastZoom: number | null
+      bibContent?: null
+    }
+
+export interface SavePdfReadingProgressParams {
+  documentId: string
+  fileName: string
+  filePath: string
+  page: number
+  pageCount: number
+  zoom: number | null
+}
 
 export type ChatDocumentKind = 'markdown' | 'epub'
 export type ChatMessageRole = 'user' | 'assistant'
@@ -236,6 +257,9 @@ export interface ElectronAPI {
     processSession: (sessionId: string) => Promise<{ success: boolean }>
     openFolder: () => Promise<{ success: boolean; error?: string }>
   }
+  pdf: {
+    saveProgress: (params: SavePdfReadingProgressParams) => Promise<void>
+  }
   epub: {
     listAnnotations: (params: {
       documentId: string
@@ -436,6 +460,9 @@ const api: ElectronAPI = {
       ipcRenderer.on('coach:deck', handler)
       return () => ipcRenderer.removeListener('coach:deck', handler)
     }
+  },
+  pdf: {
+    saveProgress: (params) => ipcRenderer.invoke('pdf:progress:save', params)
   },
   epub: {
     listAnnotations: (params) => ipcRenderer.invoke('epub:annotations:list', params),

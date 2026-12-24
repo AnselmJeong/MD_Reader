@@ -15,6 +15,8 @@ export interface TypographySettings {
 
 export interface DisplaySettings {
   theme: ThemeMode;
+  /** The room around the book and its light, when not the pages' theme. */
+  surroundings?: ThemeMode;
   curvature: number;        // 0.0 ~ 1.0 (default 0.65)
   shadowStrength: number;   // 0.0 ~ 1.0 (default 0.55)
   bleedThrough: boolean;    // default false (PRD core requirement)
