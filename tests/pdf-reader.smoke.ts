@@ -2,9 +2,9 @@
 // node tests/build-smoke.mjs tests/pdf-reader.smoke.ts .tmp/pdf-reader.cjs
 // node_modules/.bin/electron .tmp/pdf-reader.cjs
 // Opens a PDF in 2D (one and two pages, paged and scrolling, zoom, contents), goes to the 3D book
-// and back on the same page, and finds the place again after a restart. Korean text in a font the
+// and back on the same page, selects, highlights and searches text in both, and finds the place again after a restart. Korean text in a font the
 // PDF does not carry must be drawn. PDF_SMOKE_FILE=<path> only opens that file and takes pictures.
-import { app, BrowserWindow, dialog } from 'electron'
+import { app, BrowserWindow, clipboard, dialog } from 'electron'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -20,6 +20,7 @@ if (!given) {
   const pages = Array.from({ length: 40 }, () => ({ width: 432, height: 648, korean: '한글 문장을 그린다' }))
   pages[5] = { width: 648, height: 432, korean: '한글 문장을 그린다' } // a wide page
   Object.assign(pages[7], { width: 648, height: 432, rotate: 90 }) // stored sideways, shown upright
+  Object.assign(pages[14], { lines: ['이 문단은 줄이 끝나는 곳에서 독', '서라는 낱말이 둘로 나뉜다', 'A long word gets a hyphen-', 'ation at the end of a line'] })
   fs.writeFileSync(file, makePdf(pages, [['첫 장', 1], ['Chapter two', 10], ['Chapter three', 30]]))
 }
 dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [file] })
@@ -55,6 +56,28 @@ app.whenReady().then(async () => {
     let dark = 0
     for (let i = 0; i < pixels.length; i += 4) if (pixels[i] + pixels[i + 1] + pixels[i + 2] < 300) dark++
     return dark
+  }
+  type Spot = { x: number; y: number }
+  const mouse = (type: 'mouseDown' | 'mouseMove' | 'mouseUp', { x, y }: Spot, clickCount = 1) =>
+    win.webContents.sendInputEvent({ type, x: Math.round(x), y: Math.round(y), button: 'left', clickCount, ...(type === 'mouseMove' && { modifiers: ['leftButtonDown'] }) })
+  const drag = async (from: Spot, to: Spot) => {
+    mouse('mouseDown', from)
+    for (let i = 1; i <= 6; i++) { mouse('mouseMove', { x: from.x + (to.x - from.x) * i / 6, y: from.y + (to.y - from.y) * i / 6 }); await pause(30) }
+    mouse('mouseUp', to)
+  }
+  const tap = (spot: Spot, clickCount = 1) => { mouse('mouseDown', spot, clickCount); mouse('mouseUp', spot, clickCount) }
+  /** A spot on a 2D page, in points of a page 432 wide. */
+  const spot2d = (page: number, x: number, y: number): Promise<Spot> => run(`(() => { const r = document.querySelector('.pdf-page[data-page-number="${page}"]').getBoundingClientRect(); return { x: r.x + r.width * ${x / 432}, y: r.y + r.height * ${y / 648} } })()`)
+  const spot3d = (page: number, x: number, y: number): Promise<Spot> => run(`window.__mdReader3dStage.pagePointToClient(${page}, ${x / 432}, ${1 - y / 648})`)
+  const menu = () => wait(`!!document.querySelector('.selection-floating-menu:not(.epub-annotation-menu)')`, 'selection menu')
+  const noMenu = () => wait(`!document.querySelector('.selection-floating-menu')`, 'menus closed')
+  const menuClick = (label: string) => run(`Array.from(document.querySelectorAll('.selection-floating-menu button')).find(b => b.textContent.trim() === ${JSON.stringify(label)} || b.title === ${JSON.stringify(label)}).click()`)
+  const copied = async () => { clipboard.clear(); await menuClick('Copy'); for (let i = 0; i < 40 && !clipboard.readText(); i++) await pause(50); return clipboard.readText() }
+  const searchFor = async (query: string, count: string) => {
+    if (!(await run(`!!document.querySelector('.pdf-search')`))) win.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'F', modifiers: ['control'] })
+    await wait(`document.activeElement?.closest('.pdf-search') != null`, 'search box focused')
+    await run(`(() => { const i = document.querySelector('.pdf-search input'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, ${JSON.stringify(query)}); i.dispatchEvent(new Event('input', { bubbles: true })) })()`)
+    await wait(`document.querySelector('.pdf-search [role="status"]').textContent === ${JSON.stringify(count)}`, `"${query}" found ${count}`)
   }
   const stagePage = () => run('window.__mdReader3dStage.getCurrentPageIndex()')
   const start = async () => {
@@ -151,10 +174,106 @@ app.whenReady().then(async () => {
     await drawn(20)
     await pause(800) // the position is saved a moment after the last turn
 
+    // Search: all pages, words broken over two lines, and the page is turned to the match.
+    await searchFor('그린다', '20 / 40')
+    await searchFor('독서', '1 / 1')
+    await footer('15 / 40')
+    await wait(`document.querySelectorAll('[data-mark="active-match"]').length === 2`, 'both halves marked')
+    await searchFor('hyphenation', '1 / 1')
+    await searchFor('한글 문장', '15 / 40')
+    press('Return'); await footer('16 / 40')
+    await drawn(16)
+    await shot('search')
+    press('Escape'); await wait(`!document.querySelector('.pdf-search') && !document.querySelector('[data-mark]')`, 'search closed')
+
+    // Select by dragging over two lines, copy, highlight, delete.
+    await run(`document.querySelector('.pdf-page-input input').focus()`)
+    press('Escape')
+    press('Left'); await footer('15 / 40')
+    await drawn(15)
+    await drag(await spot2d(15, 62, 214), await spot2d(15, 420, 241))
+    await menu()
+    await shot('selection')
+    assert.equal(await copied(), '이 문단은 줄이 끝나는 곳에서 독 서라는 낱말이 둘로 나뉜다')
+    await noMenu()
+    tap(await spot2d(15, 80, 85)); tap(await spot2d(15, 80, 85), 2)
+    await menu()
+    assert.equal(await copied(), 'Page', 'a double click selects the word')
+    await drag(await spot2d(15, 62, 214), await spot2d(15, 200, 214))
+    await menu()
+    await menuClick('Highlight'); await wait(`!!document.querySelector('[title="Green highlight"]')`)
+    await menuClick('Green highlight')
+    await wait(`document.querySelectorAll('[data-mark="green"]').length === 1 && !document.querySelector('[data-mark="selection"]')`, 'highlighted')
+
+    // A page stored sideways: the text runs down the page.
+    await run(`document.querySelector('[data-toc-toggle]').click()`)
+    for (let page = 14; page >= 8; page--) { press('Left'); await footer(`${page} / 40`) }
+    await run(`document.querySelector('[data-toc-toggle]').click()`)
+    await drawn(8)
+    await drag(await spot2d(8, 352, 64), await spot2d(8, 352, 170))
+    await menu()
+    await shot('sideways-selection')
+    assert.equal(await copied(), 'Page 8')
+
+    // The same in 3D, where the highlight made in 2D is drawn too.
+    await click('3D')
+    await wait('!!window.__mdReader3dStage && window.__mdReader3dStage.getCurrentPageIndex() === 8', '3D at page 8')
+    await pause(1500)
+    await drag(await spot3d(8, 352, 64), await spot3d(8, 352, 170))
+    await menu()
+    await shot('3d-sideways')
+    assert.equal(await copied(), 'Page 8', 'a sideways page in 3D')
+    await searchFor('독서', '1 / 1')
+    await footer('14–15 / 40')
+    await pause(2000)
+    await shot('3d-search')
+    press('Escape'); await wait(`!document.querySelector('.pdf-search')`)
+    await drag(await spot3d(15, 62, 241), await spot3d(15, 420, 241))
+    await menu()
+    await pause(500)
+    await shot('3d-selection')
+    assert.equal(await copied(), '서라는 낱말이 둘로 나뉜다')
+    await noMenu()
+    tap(await spot3d(15, 100, 214))
+    await wait(`!!document.querySelector('.epub-annotation-menu')`, 'highlight menu in 3D')
+    assert.deepEqual(await run('window.__mdReader3dStage.getDisplayedPages()'), [14, 15], 'the tap did not turn the page')
+    await menuClick('Delete highlight')
+    await noMenu()
+    await drag(await spot3d(15, 62, 268), await spot3d(15, 200, 268))
+    await menu()
+    press('U'); await noMenu()
+    await pause(700)
+    await shot('3d-underline')
+    await run(`window.__mdReader3dStage.goToPage(20)`)
+    await footer('20–21 / 40')
+    await click('2D로')
+    await footer('20 / 40')
+    await pause(800)
+
     // After a restart the PDF opens where it was left.
     await start()
     await footer('20 / 40')
     await drawn(20)
+    await searchFor('독서', '1 / 1')
+    await footer('15 / 40')
+    await wait(`document.querySelectorAll('[data-mark="red-underline"]').length === 1 && !document.querySelector('[data-mark="green"]')`, 'the underline was kept, the deleted highlight not')
+    press('Escape'); await wait(`!document.querySelector('.pdf-search')`)
+
+    // Scrolling and enlarged: a selection over two pages, and a match brought into view.
+    await click('스크롤')
+    await pause(900)
+    await footer('15 / 40')
+    await run(`(() => { const p = document.querySelector('.pdf-page[data-page-number="16"]').getBoundingClientRect(), v = document.querySelector('.pdf-continuous-viewport'); v.scrollBy(0, p.top - v.getBoundingClientRect().top - v.clientHeight + 160) })()`)
+    await drawn(15); await drawn(16)
+    await drag(await spot2d(15, 62, 600), await spot2d(16, 200, 85))
+    await menu()
+    await shot('scroll-selection')
+    assert.equal(await copied(), 'ation at the end of a line Page 16', 'a selection over two pages')
+    for (let i = 0; i < 6; i++) await run(`document.querySelector('[aria-label="확대"]').click()`)
+    await searchFor('Page 30', '1 / 1')
+    await wait(`(() => { const m = document.querySelector('[data-mark="active-match"]')?.getBoundingClientRect(), v = document.querySelector('.pdf-surface').getBoundingClientRect(); return !!m && m.top >= v.top && m.bottom <= v.bottom && m.left >= v.left && m.right <= v.right })()`, 'the match is in view')
+    await shot('scroll-search')
+    press('Escape'); await wait(`!document.querySelector('.pdf-search')`)
 
     // Dark: the room goes dark, the printed page stays readable.
     await run(`document.querySelector('[aria-label="읽기 감각 조정"]').click()`)

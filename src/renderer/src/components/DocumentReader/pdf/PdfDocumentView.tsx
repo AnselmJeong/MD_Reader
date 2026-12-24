@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react'
 import { createPluginRegistration, type PluginRegistry } from '@embedpdf/core'
 import { EmbedPDF, useDocumentState } from '@embedpdf/core/react'
-import type { PdfEngine } from '@embedpdf/models'
+import type { PdfEngine, Rect } from '@embedpdf/models'
 import { DocumentContent, DocumentManagerPluginPackage } from '@embedpdf/plugin-document-manager/react'
 import { RenderPluginPackage } from '@embedpdf/plugin-render/react'
 import { Rotate, RotatePluginPackage } from '@embedpdf/plugin-rotate/react'
@@ -21,7 +21,10 @@ import { PaginatedViewport } from './PaginatedViewport'
 import { closePdfEngine, createPdfEngine, pdfBuffer } from './pdfEngine'
 import { pdfTitle } from './pdfOutline'
 import { PdfToc } from './PdfToc'
-import { isEditableTarget, usePdfReading, usePdfSearchNotice } from './usePdfReading'
+import { PdfMarksUi } from './PdfMarksUi'
+import type { PagePoint } from './pdfText'
+import { usePdfMarks } from './usePdfMarks'
+import { isEditableTarget, usePdfReading } from './usePdfReading'
 
 // The 2D PDF view. The two viewports and the page handling come from PDFie.
 
@@ -88,6 +91,14 @@ export function PdfMessage({ title, detail }: { title: string; detail?: string }
       {detail && <p>{detail}</p>}
     </div>
   )
+}
+
+const sheetOf = (surface: HTMLElement, pageIndex: number) => surface.querySelector<HTMLElement>(`.pdf-page[data-page-number="${pageIndex + 1}"] .pdf-sheet`)
+
+/** From a page's own units to the window; a page stored sideways is turned by the sheet's CSS. */
+function sheetPlace(sheet: HTMLElement, scale: number): DOMMatrix {
+  const page = sheet.parentElement!.getBoundingClientRect()
+  return new DOMMatrix().translate(page.left, page.top).multiply(new DOMMatrix(getComputedStyle(sheet).transform)).scale(scale)
 }
 
 function PdfReader({ tab, documentId, registry }: { tab: PdfDocumentTab; documentId: string; registry: PluginRegistry }) {
@@ -163,7 +174,108 @@ function PdfReader({ tab, documentId, registry }: { tab: PdfDocumentTab; documen
   const { outline, section, pageCount, progress } = usePdfReading(tab, pdf, {
     page, visiblePages, zoom: fitMode ? null : zoomState.currentZoomLevel, settled: destination === null
   })
-  const notice = usePdfSearchNotice()
+
+  // ─── Text: selection, highlights, search ───
+  const scale = zoomState.currentZoomLevel
+  const marks = usePdfMarks(tab, pdf, page, pdfLayout === 'continuous' ? 'scroll' : `${pdfTwoPages}:${group.first}`, {
+    root: () => stageRef.current,
+    boxOf: (pageIndex, rects) => {
+      const surface = surfaceRef.current
+      const sheet = surface && sheetOf(surface, pageIndex)
+      if (!sheet || !rects.length) return null
+      const place = sheetPlace(sheet, scale)
+      const corners = rects.flatMap(({ origin, size }) => [origin, { x: origin.x + size.width, y: origin.y + size.height }]).map(point => place.transformPoint(point))
+      const view = surface.getBoundingClientRect()
+      const left = Math.max(view.left, Math.min(...corners.map(point => point.x)))
+      const top = Math.max(view.top, Math.min(...corners.map(point => point.y)))
+      const right = Math.min(view.right, Math.max(...corners.map(point => point.x)))
+      const bottom = Math.min(view.bottom, Math.max(...corners.map(point => point.y)))
+      return right > left && bottom > top ? new DOMRect(left, top, right - left, bottom - top) : null
+    },
+    reveal: (pageIndex, rect) => {
+      const surface = surfaceRef.current
+      const sheet = surface && sheetOf(surface, pageIndex)
+      if (sheet && rect) {
+        const view = surface.getBoundingClientRect()
+        const at = sheetPlace(sheet, scale).transformPoint(rect.origin)
+        if (at.x >= view.left && at.x < view.right - 40 && at.y >= view.top && at.y < view.bottom - 40) return
+      }
+      scroll?.scrollToPage({ pageNumber: pageIndex + 1, behavior: 'instant', ...(rect && { pageCoordinates: rect.origin, alignX: 50, alignY: 30 }) })
+    }
+  })
+  const { followPages, watchPages } = marks
+  const drawnPages = pdfLayout === 'continuous'
+    ? [page - 2, page - 1, page, page + 1, page + 2].filter(number => number >= 1 && number <= totalPages)
+    : visiblePages
+  const drawnKey = drawnPages.join(',')
+  useEffect(() => { if (drawnKey) watchPages(drawnKey.split(',').map(number => Number(number) - 1)) }, [drawnKey, watchPages])
+  // The menus are placed on the window: they follow when the pages move under them.
+  useEffect(() => {
+    const surface = surfaceRef.current
+    if (!surface) return
+    let frame = 0
+    const follow = () => { cancelAnimationFrame(frame); frame = requestAnimationFrame(followPages) }
+    follow()
+    surface.addEventListener('scroll', follow, true)
+    const observer = new ResizeObserver(follow)
+    observer.observe(surface)
+    return () => { cancelAnimationFrame(frame); surface.removeEventListener('scroll', follow, true); observer.disconnect() }
+  }, [followPages, scale])
+
+  const pointAt = (event: { clientX: number; clientY: number }): PagePoint | null => {
+    let closest: { sheet: HTMLElement; away: number } | null = null
+    for (const sheet of surfaceRef.current?.querySelectorAll<HTMLElement>('.pdf-sheet') ?? []) {
+      const box = sheet.getBoundingClientRect()
+      const away = Math.hypot(Math.max(box.left - event.clientX, event.clientX - box.right, 0), Math.max(box.top - event.clientY, event.clientY - box.bottom, 0))
+      if (!closest || away < closest.away) closest = { sheet, away }
+    }
+    if (!closest) return null
+    const { x, y } = sheetPlace(closest.sheet, scale).inverse().transformPoint({ x: event.clientX, y: event.clientY })
+    return { page: Number(closest.sheet.parentElement!.dataset.pageNumber) - 1, x, y }
+  }
+  const marksRef = useRef({ marks, pointAt })
+  marksRef.current = { marks, pointAt }
+  const startPointer = (event: ReactMouseEvent) => {
+    if (event.button !== 0 || !(event.target instanceof Element) || !event.target.closest('.pdf-page')) return
+    event.preventDefault() // no native selection or dragging of the page's pictures
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
+    const start = pointAt(event)
+    if (!start) return
+    if (event.detail >= 2) { marks.selectUnit(event.detail === 2 ? 'word' : 'line', start); return }
+    const { clientX, clientY } = event
+    let dragging = false
+    let frame = 0
+    let last: MouseEvent | null = null
+    const extend = () => {
+      frame = 0
+      const point = last && marksRef.current.pointAt(last)
+      if (point) marksRef.current.marks.extendSelection(point)
+    }
+    const move = (moved: MouseEvent) => {
+      if (!dragging) {
+        if (Math.hypot(moved.clientX - clientX, moved.clientY - clientY) < 4) return
+        dragging = true
+        marksRef.current.marks.beginSelection(start)
+      }
+      last = moved
+      frame ||= requestAnimationFrame(extend)
+    }
+    const up = () => {
+      window.removeEventListener('mousemove', move)
+      window.removeEventListener('mouseup', up)
+      if (!dragging) { marksRef.current.marks.tap(start); return }
+      cancelAnimationFrame(frame)
+      extend()
+      marksRef.current.marks.finishSelection()
+    }
+    window.addEventListener('mousemove', move)
+    window.addEventListener('mouseup', up)
+  }
+  const hover = (event: ReactMouseEvent) => {
+    if (event.buttons || !surfaceRef.current) return
+    const onPage = event.target instanceof Element && event.target.closest('.pdf-page')
+    surfaceRef.current.style.cursor = onPage && marks.isOnText(pointAt(event)) ? 'text' : ''
+  }
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -200,7 +312,12 @@ function PdfReader({ tab, documentId, registry }: { tab: PdfDocumentTab; documen
   const renderPage = (layout: PageLayout) => (
     <div className="pdf-page" style={{ width: layout.rotatedWidth, height: layout.rotatedHeight }} data-page-number={layout.pageNumber}>
       <Rotate documentId={documentId} pageIndex={layout.pageIndex} className="pdf-sheet" style={{ width: layout.width, height: layout.height }}>
-        <TilingLayer documentId={documentId} pageIndex={layout.pageIndex} scale={zoomState.currentZoomLevel} className="pdf-page-tiles" aria-hidden="true" />
+        <TilingLayer documentId={documentId} pageIndex={layout.pageIndex} scale={scale} className="pdf-page-tiles" aria-hidden="true" />
+        <div className="pdf-page-marks" aria-hidden="true">
+          {marks.marksOn(layout.pageIndex).map(({ rect: { origin, size }, style }, i) => (
+            <span key={i} data-mark={style} style={{ left: origin.x * scale, top: origin.y * scale, width: size.width * scale, height: size.height * scale }} />
+          ))}
+        </div>
       </Rotate>
     </div>
   )
@@ -215,14 +332,13 @@ function PdfReader({ tab, documentId, registry }: { tab: PdfDocumentTab; documen
       {showToC && <PdfToc outline={outline} current={section} onNavigate={goTo} onClose={toggleToC} />}
 
       <div className="pdf-reading-viewport">
-        <main ref={surfaceRef} className="pdf-surface">
+        <main ref={surfaceRef} className="pdf-surface" onMouseDown={startPointer} onMouseMove={hover}>
           {pdfLayout === 'continuous' ? (
             <ContinuousViewport documentId={documentId} fitMode={fitMode} onManualZoom={clearFitMode} renderPage={renderPage} />
           ) : (
             <PaginatedViewport documentId={documentId} initialPage={pagedPage} fitMode={fitMode} onManualZoom={clearFitMode}
               onPageChange={setPagedPage} onNavigatePage={turn} renderPage={renderPage} />
           )}
-          {notice && <div className="epub-3d-toast ui-text" role="status">{notice}</div>}
         </main>
         <nav className="pdf-controls ui-text" aria-label="PDF 보기">
           <div>
@@ -266,6 +382,7 @@ function PdfReader({ tab, documentId, registry }: { tab: PdfDocumentTab; documen
 
       <ReadingPaneFooter progress={progress} detail={`${visiblePages.join('–')} / ${pageCount}쪽`} />
       <ReadingSensesPanel pageOnly />
+      <PdfMarksUi marks={marks} />
     </div>
   )
 }

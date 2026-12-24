@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { PdfDocumentObject, PdfEngine } from '@embedpdf/models'
 import { useDocumentStore, type PdfDocumentTab } from '../../../store/useDocumentStore'
-import { useUIStore } from '../../../store/useUIStore'
 import { flattenOutline, sectionAt, type PdfOutlineItem } from './pdfOutline'
 
 const SAVE_DELAY_MS = 500
@@ -56,23 +55,6 @@ export function usePdfReading(tab: PdfDocumentTab, pdf: OpenPdf | null, place: {
   }, [pdf, settled, tab.id, updatePdf, visibleKey])
 
   return { outline, section: sectionAt(outline, page), pageCount, progress: pageCount > 1 ? (page - 1) / (pageCount - 1) : 0 }
-}
-
-/** Search is not there for PDFs yet: say so instead of doing nothing. */
-export function usePdfSearchNotice(): string {
-  const { showSearch, setShowSearch } = useUIStore()
-  const [notice, setNotice] = useState('')
-  useEffect(() => {
-    if (!showSearch) return
-    setShowSearch(false)
-    setNotice('PDF 검색은 아직 지원하지 않습니다.')
-  }, [setShowSearch, showSearch])
-  useEffect(() => {
-    if (!notice) return
-    const timer = window.setTimeout(() => setNotice(''), 3200)
-    return () => window.clearTimeout(timer)
-  }, [notice])
-  return notice
 }
 
 export function isEditableTarget(target: EventTarget | null): boolean {

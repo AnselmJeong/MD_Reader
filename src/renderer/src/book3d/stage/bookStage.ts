@@ -99,6 +99,7 @@ export class BookStage {
 
   // Render loop & performance tracking
   private rafId: number | null = null;
+  private disposed = false;
   private needsRender = true;
   private lastFrameTime = 0;
   private fpsAccum = 0;
@@ -715,6 +716,7 @@ export class BookStage {
   }
 
   public requestRender(): void {
+    if (this.disposed) return; // a page redraw may land after the view closed
     this.needsRender = true;
     if (this.rafId === null) {
       this.lastFrameTime = performance.now();
@@ -807,6 +809,7 @@ export class BookStage {
   };
 
   public dispose(): void {
+    this.disposed = true;
     if (this.rafId !== null) cancelAnimationFrame(this.rafId);
     if (this.zoomResTimer !== null) window.clearTimeout(this.zoomResTimer);
     this.turnAnimator.dispose();

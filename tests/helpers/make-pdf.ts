@@ -1,8 +1,8 @@
-export interface TestPage { width: number; height: number; rotate?: number; korean?: string }
+export interface TestPage { width: number; height: number; rotate?: number; korean?: string; lines?: string[] }
 
 /**
  * A small PDF: every page says "Page N" in Helvetica, and `korean` in a Korean font that is named
- * but not embedded (as many Korean PDFs do). `outline` pairs a title with a 1-based page.
+ * but not embedded (as many Korean PDFs do), then `lines` in Helvetica or that font. `outline` pairs a title with a 1-based page.
  */
 export function makePdf(pages: TestPage[], outline: Array<[string, number]>): Buffer {
   const objects: string[] = []
@@ -15,9 +15,10 @@ export function makePdf(pages: TestPage[], outline: Array<[string, number]>): Bu
   add('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>')
   add('<< /Type /Font /Subtype /Type0 /BaseFont /HYSMyeongJo-Medium /Encoding /UniKS-UCS2-H /DescendantFonts [6 0 R] >>')
   add('<< /Type /Font /Subtype /CIDFontType0 /BaseFont /HYSMyeongJo-Medium /CIDSystemInfo << /Registry (Adobe) /Ordering (Korea1) /Supplement 1 >> /DW 1000 >>')
-  pages.forEach(({ width, height, rotate = 0, korean }, i) => {
+  pages.forEach(({ width, height, rotate = 0, korean, lines = [] }, i) => {
     const text = `BT /F1 36 Tf 60 ${height - 90} Td (Page ${i + 1}) Tj ET`
       + (korean ? ` BT /F2 24 Tf 60 ${height - 160} Td <${hex(korean)}> Tj ET` : '')
+      + lines.map((line, row) => ` BT /${/^[ -~]*$/.test(line) ? 'F1' : 'F2'} 18 Tf 60 ${height - 220 - row * 27} Td ${/^[ -~]*$/.test(line) ? `(${line})` : `<${hex(line)}>`} Tj ET`).join('')
       + ` 2 w 20 20 ${width - 40} ${height - 40} re S`
     add(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${width} ${height}] /Rotate ${rotate} /Resources << /Font << /F1 4 0 R /F2 5 0 R >> >> /Contents ${8 + i * 2} 0 R >>`)
     add(`<< /Length ${text.length} >>\nstream\n${text}\nendstream`)
