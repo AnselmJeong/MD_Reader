@@ -155,6 +155,8 @@ export interface RecentCover {
   cover: string | null
   documentId?: string | null
   customCover?: boolean
+  /** A PDF whose first page has not been drawn as its cover yet. */
+  wantsPageCover?: boolean
 }
 
 export interface ElectronAPI {
@@ -172,6 +174,9 @@ export interface ElectronAPI {
     getRecent: () => Promise<string[]>
     getRecentInfo: (paths: string[]) => Promise<Array<{ filePath: string; status: 'ok' | 'missing' | 'offline' }>>
     getRecentCover: (path: string) => Promise<RecentCover>
+    /** A PDF's bytes, and its first page drawn as a cover (null: it could not be drawn). */
+    readRecentPdf: (path: string) => Promise<Uint8Array>
+    saveRecentPageCover: (path: string, image: string | null) => Promise<RecentCover>
     /** Pick (or pass) an image to use as the book's cover; null when the picker was cancelled. */
     setRecentCover: (path: string, imagePath?: string | null) => Promise<RecentCover | null>
     resetRecentCover: (path: string) => Promise<RecentCover>
@@ -353,6 +358,8 @@ const api: ElectronAPI = {
     getRecent: () => ipcRenderer.invoke('file:recent-list'),
     getRecentInfo: (paths: string[]) => ipcRenderer.invoke('file:recent-info', paths),
     getRecentCover: (path: string) => ipcRenderer.invoke('file:recent-cover', path),
+    readRecentPdf: (path: string) => ipcRenderer.invoke('file:recent-pdf', path),
+    saveRecentPageCover: (path: string, image: string | null) => ipcRenderer.invoke('file:recent-cover:page', path, image),
     setRecentCover: (path: string, imagePath?: string | null) => ipcRenderer.invoke('file:recent-cover:set', path, imagePath ?? null),
     resetRecentCover: (path: string) => ipcRenderer.invoke('file:recent-cover:reset', path),
     removeRecent: (paths: string[]) => ipcRenderer.invoke('file:recent-remove', paths),
