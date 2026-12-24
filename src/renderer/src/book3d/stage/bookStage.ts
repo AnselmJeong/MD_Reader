@@ -11,6 +11,7 @@ import {
   updateRestingPageGeometry,
   type CurvePoint
 } from './bookGeometry';
+import { Desk } from './desk';
 import { ensureProfileSegments } from './leafMesh';
 import {
   createPaperMaterial,
@@ -19,12 +20,6 @@ import {
   type PaperMaterialBundle
 } from './paperMaterial';
 import { TurnAnimator, type TurnDirection } from './turnAnimator';
-
-const STAGE_BG: Record<ThemeMode, number> = {
-  light: 0xeae8e4,
-  sepia: 0xe3dccb,
-  dark: 0x16171a
-};
 
 const ENDPAPER_COLOR: Record<ThemeMode, number> = {
   light: 0xf4f1ea,
@@ -75,7 +70,7 @@ export class BookStage {
   private rightProfile: CurvePoint[] = [];
 
   private turnAnimator: TurnAnimator;
-  private deskShadowMat: THREE.ShadowMaterial;
+  private desk: Desk;
   private keyLight: THREE.DirectionalLight;
   private fillLight: THREE.DirectionalLight;
   private hemiLight: THREE.HemisphereLight;
@@ -152,7 +147,6 @@ export class BookStage {
 
     // 2. Scene & Narrow-FOV Camera (20° matching studio reference photo)
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(STAGE_BG[initialDisplay.surroundings ?? initialDisplay.theme]);
 
     this.camera = new THREE.PerspectiveCamera(20, 1, 0.5, 45);
     this.camera.position.set(0, 10.6, 2.55);
@@ -181,13 +175,10 @@ export class BookStage {
     this.fillLight.position.set(3.8, 5.0, -1.6);
     this.scene.add(this.fillLight);
 
-    // Soft cast shadow plane beneath the hardcover
-    this.deskShadowMat = new THREE.ShadowMaterial({ opacity: 0.21 });
-    const deskPlane = new THREE.Mesh(new THREE.PlaneGeometry(18, 14), this.deskShadowMat);
-    deskPlane.rotation.x = -Math.PI / 2;
-    deskPlane.position.y = -0.048;
-    deskPlane.receiveShadow = true;
-    this.scene.add(deskPlane);
+    // The desk the book lies on, and the book's shadow on it
+    this.desk = new Desk(this.renderer.capabilities.getMaxAnisotropy(), () => this.requestRender());
+    this.scene.add(this.desk.group);
+    this.bookGroup.add(this.desk.contactShadow);
 
     // 4. Texture Cache
     this.textureCache = new PageTextureCache(this.renderer.capabilities.getMaxAnisotropy(), 14);
@@ -554,16 +545,16 @@ export class BookStage {
     this.displaySettings = { ...settings };
 
     // Theme updates
-    this.scene.background = new THREE.Color(STAGE_BG[settings.surroundings ?? settings.theme]);
     this.endpaperMaterial.color.setHex(ENDPAPER_COLOR[settings.theme]);
     this.pageEdgeMaterial.color.setHex(EDGE_TINT[settings.theme]);
     this.clothMaterial.color.set(settings.bindingColor);
 
     const isDark = settings.theme === 'dark';
-    const isDarkRoom = (settings.surroundings ?? settings.theme) === 'dark';
+    const room = settings.surroundings ?? settings.theme;
+    const isDarkRoom = room === 'dark';
     this.hemiLight.intensity = isDarkRoom ? 1.12 : 1.24;
     this.keyLight.intensity = isDarkRoom ? 1.08 : 1.52;
-    this.deskShadowMat.opacity = isDarkRoom ? 0.36 : 0.21;
+    this.desk.setTheme(room);
 
     // Paper shader uniforms across resting pages & all pool leaves
     const bleedVal = settings.bleedThrough ? settings.bleedStrength : 0.0;
@@ -619,7 +610,8 @@ export class BookStage {
     this.rightStackMesh.geometry.dispose();
     this.rightStackMesh.geometry = newRightStack;
 
-    this.hardcover.updateSpreadWidth(stackBaseEndX(this.leftProfile), stackBaseEndX(this.rightProfile));
+    const [left, right] = this.hardcover.updateSpreadWidth(stackBaseEndX(this.leftProfile), stackBaseEndX(this.rightProfile));
+    this.desk.setBookEdges(left, right);
   }
 
   private refreshStaticPageTextures(): void {
@@ -813,6 +805,7 @@ export class BookStage {
     if (this.rafId !== null) cancelAnimationFrame(this.rafId);
     if (this.zoomResTimer !== null) window.clearTimeout(this.zoomResTimer);
     this.turnAnimator.dispose();
+    this.desk.dispose();
     this.textureCache.dispose();
     this.leftPageGeo.dispose();
     this.rightPageGeo.dispose();
