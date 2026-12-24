@@ -18,7 +18,7 @@ const store = new SimpleStore<AgentMemorySettings>('agent-memory-settings', {
   enabled: true,
   extractionEnabled: true,
   runtimeInjectionEnabled: true,
-  hindsightBaseUrl: 'https://hindsight.ecoplay.cloud',
+  hindsightBaseUrl: 'http://127.0.0.1:8888',
   hindsightApiKey: '',
   hindsightBankId: 'MD-reader',
   extractorModel: '',
@@ -26,6 +26,10 @@ const store = new SimpleStore<AgentMemorySettings>('agent-memory-settings', {
   minConfidenceToApplyUser: 0.72,
   minConfidenceToStoreInsight: 0.68
 })
+// The former public instance now requires browser authentication.
+if (store.get('hindsightBaseUrl') === 'https://hindsight.ecoplay.cloud' && !store.get('hindsightApiKey')) {
+  store.set('hindsightBaseUrl', 'http://127.0.0.1:8888')
+}
 // Never forward credentials or server addresses from the retired provider.
 store.deleteLegacyKeys(['mem0BaseUrl', 'mem0ApiKey', 'mem0AuthMode', 'userId'])
 if (store.get('extractorModel') && !/^(codex|claude):.+$/.test(store.get('extractorModel'))) {
@@ -37,7 +41,7 @@ export function normalizeHindsightUrl(value: string): string {
   if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash) {
     throw new Error('Hindsight server must be an HTTP(S) URL without credentials, query, or fragment.')
   }
-  if (/\/dashboard(?:\/|$)/.test(url.pathname)) throw new Error('서버 주소는 /dashboard 없이 입력하세요. 예: https://hindsight.ecoplay.cloud')
+  if (/\/dashboard(?:\/|$)/.test(url.pathname)) throw new Error('서버 주소는 /dashboard 없이 입력하세요. 예: http://127.0.0.1:8888')
   return url.toString().replace(/\/+$/, '')
 }
 

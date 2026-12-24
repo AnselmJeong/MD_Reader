@@ -533,30 +533,40 @@ export function getCoachLinks(request: CoachLinksRequest): CoachChapterLinks {
   return { encounters: byCard, personal: personal.sort((a, b) => b.at - a.at) }
 }
 
-/** "Connector" items from long-term memory (Hindsight recall), cached for a week per chapter. */
+const pendingLinks = new Map<string, Promise<CoachMemoryLinks>>()
+
+/** "Connector"  items from long-term memory (Hindsight recall), cached for a week per chapter. */
 export async function getCoachMemoryLinks(request: CoachLinksRequest): Promise<CoachMemoryLinks> {
   const decks = decksFor(request)
   const settings = getAgentMemorySettings()
   if (!settings.enabled || !settings.runtimeInjectionEnabled || !decks.length) return { status: 'off', items: [] }
-  const cacheKey = `memory:${decks.map(deck => deck.key).join(',')}`
+  const cacheKey = 'reading-insight:v2:' + createHash('sha256').update(JSON.stringify([
+    settings.hindsightBaseUrl, settings.hindsightBankId, request.bookTitle, request.chapterTitle, decks.map(deck => deck.key)
+  ])).digest('hex')
   const cached = readKv<{ at: number; items: string[] } | null>(cacheKey, null)
   if (cached && Date.now() - cached.at < 7 * 86400000) return { status: 'ok', items: cached.items }
-  const health = await checkHindsightHealth(settings)
-  if (!health.ok) return { status: 'error', items: [], error: health.error }
-  const titles = decks.flatMap(deck => deck.cards).filter(card => ['term', 'person', 'background', 'connection', 'critique'].includes(card.kind)).slice(0, 10).map(card => card.title)
-  const query = [
-    `Book: ${String(request.bookTitle).slice(0, 200)} · Chapter: ${String(request.chapterTitle).slice(0, 200)}`,
-    `Topics: ${[...new Set(decks.flatMap(deck => deck.domain))].join(', ')}; ${titles.join(', ')}`,
-    'Need: what this reader read, asked or concluded before that connects to these topics (other books, research interests).'
-  ].join('\n')
-  try {
-    const results = await recallHindsight(settings, query, 3)
-    const items = results.map(item => excerpt(item.memory, 400)).filter(Boolean)
-    writeKv(cacheKey, { at: Date.now(), items })
-    return { status: 'ok', items }
-  } catch (error) {
-    return { status: 'error', items: [], error: error instanceof Error ? error.message : 'Hindsight recall failed' }
-  }
+  const pending = pendingLinks.get(cacheKey)
+  if (pending) return pending
+  const work = (async (): Promise<CoachMemoryLinks> => {
+    const health = await checkHindsightHealth(settings)
+    if (!health.ok) return { status: 'error', items: [], error: health.error }
+    const titles = decks.flatMap(deck => deck.cards).filter(card => ['term', 'person', 'background', 'connection', 'critique'].includes(card.kind)).slice(0, 10).map(card => card.title)
+    const query = [
+      `Book: ${String(request.bookTitle).slice(0, 200)} · Chapter: ${String(request.chapterTitle).slice(0, 200)}`,
+      `Topics: ${[...new Set(decks.flatMap(deck => deck.domain))].join(', ')}; ${titles.join(', ')}`,
+      'Need: what this reader read, asked or concluded before that connects to these topics (other books, research interests).'
+    ].join('\n')
+    try {
+      const results = await recallHindsight(settings, query, 1)
+      const items = results.map(item => [item.metadata?.document_title, item.metadata?.chapter_label, excerpt(item.memory, 400)].filter(Boolean).join(' · ')).filter(Boolean)
+      writeKv(cacheKey, { at: Date.now(), items })
+      return { status: 'ok', items }
+    } catch (error) {
+      return { status: 'error', items: [], error: error instanceof Error ? error.message : 'Hindsight recall failed' }
+    }
+  })().finally(() => pendingLinks.delete(cacheKey))
+  pendingLinks.set(cacheKey, work)
+  return work
 }
 
 export function getOpenedCards(documentId: string, chapterHref: string): string[] {
