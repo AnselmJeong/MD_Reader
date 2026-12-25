@@ -90,6 +90,40 @@ app.whenReady().then(async () => {
     await pause(1200)
     await shot('marks')
 
+    // The dots lie under their words in the page's picture, also when it is drawn large, as on a
+    // high-DPI screen or zoomed in: words and dots are found by their colours.
+    for (const width of [1024, 1600]) {
+      await run(`(() => {
+        const stage = window.__mdReader3dStage
+        stage.textureCache.setResolution(${width}, Math.round(${width} / stage.doc.getPageAspectRatio()))
+        stage.refreshStaticPageTextures()
+      })()`)
+      await wait(`!!window.__mdReader3dStage.textureCache.peekTexture(22)`, `page drawn ${width} wide`)
+      const found = await run(`(() => {
+        const canvas = window.__mdReader3dStage.textureCache.peekTexture(22).image
+        const { width, height } = canvas
+        const { data } = canvas.getContext('2d').getImageData(0, 0, width, height)
+        const points = row => row / height * 648
+        const rows = { ink: [], dots: [] }
+        for (let y = Math.round(height * 309 / 648); y < height * 338 / 648; y++) {
+          let ink = 0, dots = 0
+          for (let x = 0; x < width; x++) {
+            const [r, g, b] = data.subarray((y * width + x) * 4)
+            if (b - r > 90) dots++
+            else if (r + g + b < 200) ink++
+          }
+          if (ink > width / 100) rows.ink.push(points(y))
+          if (dots > width / 100) rows.dots.push(points(y))
+        }
+        return { shape: width / height, ink: rows.ink, dots: rows.dots }
+      })()`) as { shape: number; ink: number[]; dots: number[] }
+      console.log('marks', width, JSON.stringify({ shape: found.shape, ink: [found.ink[0], found.ink.at(-1)], dots: [found.dots[0], found.dots.at(-1)] }))
+      assert.ok(Math.abs(found.shape - 432 / 648) < 0.002, 'the picture has the shape of the page')
+      assert.ok(found.ink.length && found.dots.length, 'words and dots')
+      const gap = found.dots[0] - found.ink[found.ink.length - 1]
+      assert.ok(gap > -2 && gap < 6, `the dots are under the words (${gap} pt)`)
+    }
+
     // Hover, in the middle of the words.
     await hover(await spot(22, 4, 200), '좌우대칭 꽃')
     await pause(400)
