@@ -1,6 +1,9 @@
 import * as THREE from 'three';
 import { THEME_PALETTES, type BookDocument, type ThemeMode } from '../types/book';
 
+/** Longest side of a page picture: enough for a 1600 px wide A4 or Letter page. */
+const MAX_SIDE = 2560;
+
 interface CacheEntry {
   key: string;
   pageIndex: number;
@@ -58,8 +61,10 @@ export class PageTextureCache {
   }
 
   public setResolution(pixelWidth: number, pixelHeight: number): void {
-    const w = Math.round(Math.max(512, Math.min(2048, pixelWidth)));
-    const h = Math.round(Math.max(512, Math.min(2048, pixelHeight)));
+    // Both sides shrink together: limited one by one, the picture would lose the page's shape.
+    const fit = Math.min(1, MAX_SIDE / Math.max(pixelWidth, pixelHeight));
+    const w = Math.round(pixelWidth * fit);
+    const h = Math.round(pixelHeight * fit);
     if (Math.abs(w - this.pixelWidth) < 48 && Math.abs(h - this.pixelHeight) < 48) return;
     this.pixelWidth = w;
     this.pixelHeight = h;

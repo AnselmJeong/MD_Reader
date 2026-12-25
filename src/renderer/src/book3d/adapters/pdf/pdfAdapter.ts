@@ -123,20 +123,20 @@ export class PdfAdapter implements BookDocument {
     ctx.globalCompositeOperation = 'multiply';
     ctx.imageSmoothingQuality = 'high';
     ctx.drawImage(raster, width * frame.x, height * frame.y, width * frame.width, height * frame.height);
+    // Placed as the picture above is, on each axis by itself, so that marks stay on their words
+    // whatever shape the canvas has.
+    const scaleX = (width * frame.width) / page.size.width;
+    const scaleY = (height * frame.height) / page.size.height;
     for (const { rect: { origin, size }, style } of this.marks.get(pageIndex) ?? []) {
+      const x = width * frame.x + origin.x * scaleX;
+      const y = height * frame.y + origin.y * scaleY;
       if (style === 'coach') {
-        this.drawCoachMark(ctx, width, width * frame.x + origin.x * scale, height * frame.y + origin.y * scale, size.width * scale, size.height * scale);
+        this.drawCoachMark(ctx, width, x, y, size.width * scaleX, size.height * scaleY);
         continue;
       }
-      const underline = style === 'red-underline';
-      const thickness = Math.max(1.8, size.height * 0.1);
+      const thickness = style === 'red-underline' ? Math.max(1.8, size.height * 0.1) : size.height;
       ctx.fillStyle = MARK_COLORS[style];
-      ctx.fillRect(
-        width * frame.x + origin.x * scale,
-        height * frame.y + (underline ? origin.y + size.height - thickness : origin.y) * scale,
-        size.width * scale,
-        (underline ? thickness : size.height) * scale
-      );
+      ctx.fillRect(x, y + (size.height - thickness) * scaleY, size.width * scaleX, thickness * scaleY);
     }
     ctx.globalCompositeOperation = 'source-over';
   }
