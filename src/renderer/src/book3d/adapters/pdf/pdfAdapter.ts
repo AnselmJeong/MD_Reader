@@ -1,5 +1,6 @@
 import type { PdfDocumentObject, PdfEngine } from '@embedpdf/models';
 import type { PdfMark, PdfMarkStyle } from '../../../components/DocumentReader/pdf/usePdfMarks';
+import { LOGICAL_PAGE_WIDTH } from '../epub/epubPaginator';
 import { THEME_PALETTES, type BookDocument, type BookMetadata, type ReadingAnchor, type ThemeMode } from '../../types/book';
 
 // Deeper than on the 2D page: the 3D page is lit and tone-mapped, which washes colours out.
@@ -11,7 +12,8 @@ const MARK_COLORS: Record<PdfMarkStyle, string> = {
   'red-underline': '#d63f37',
   selection: '#8db4f2',
   match: '#ffe58a',
-  'active-match': '#ff9d3c'
+  'active-match': '#ff9d3c',
+  coach: 'oklch(0.47 0.18 245)' // as on the 3D page of an EPUB
 };
 /** Page pictures kept so that a changed mark (a selection being dragged) needs no new one: the open pages and one more. */
 const KEPT_RASTERS = 3;
@@ -122,6 +124,10 @@ export class PdfAdapter implements BookDocument {
     ctx.imageSmoothingQuality = 'high';
     ctx.drawImage(raster, width * frame.x, height * frame.y, width * frame.width, height * frame.height);
     for (const { rect: { origin, size }, style } of this.marks.get(pageIndex) ?? []) {
+      if (style === 'coach') {
+        this.drawCoachMark(ctx, width, width * frame.x + origin.x * scale, height * frame.y + origin.y * scale, size.width * scale, size.height * scale);
+        continue;
+      }
       const underline = style === 'red-underline';
       const thickness = Math.max(1.8, size.height * 0.1);
       ctx.fillStyle = MARK_COLORS[style];
@@ -133,6 +139,24 @@ export class PdfAdapter implements BookDocument {
       );
     }
     ctx.globalCompositeOperation = 'source-over';
+  }
+
+  /** The dotted underline of an EPUB's 3D page, with its soft wash, in the same proportion to the page. */
+  private drawCoachMark(ctx: CanvasRenderingContext2D, pageWidth: number, x: number, y: number, width: number, height: number): void {
+    const unit = pageWidth / LOGICAL_PAGE_WIDTH;
+    ctx.save();
+    ctx.fillStyle = ctx.strokeStyle = MARK_COLORS.coach;
+    ctx.globalAlpha = 0.13;
+    ctx.fillRect(x - unit, y, width + 2 * unit, height);
+    ctx.globalAlpha = 1;
+    ctx.lineWidth = 2.6 * unit;
+    ctx.lineCap = 'round';
+    ctx.setLineDash([0.1 * unit, 4.4 * unit]);
+    ctx.beginPath();
+    ctx.moveTo(x, y + height + unit);
+    ctx.lineTo(x + width, y + height + unit);
+    ctx.stroke();
+    ctx.restore();
   }
 
   public dispose(): void {

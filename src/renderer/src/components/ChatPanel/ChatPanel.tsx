@@ -99,7 +99,9 @@ export function ChatPanel() {
   const isPdf = useDocumentStore(state => state.activeTab?.kind === 'pdf')
   const coachPanel = useCoachStore(state => state.panel)
   const setCoachPanel = useCoachStore(state => state.setPanel)
-  const panel = isEpub ? coachPanel : 'chat'
+  const isPdf3d = useUIStore(state => state.pdfViewMode === '3d') && isPdf
+  const hasCoach = isEpub || isPdf3d
+  const panel = hasCoach ? coachPanel : 'chat'
   const lastQuestionId = [...messages].reverse().find((message) => message.role === 'user')?.id ?? ''
   const { viewportRef, contentRef, showLatest, scrollToLatest } = useChatScroll(
     lastQuestionId, sessionView === 'historical'
@@ -205,8 +207,8 @@ export function ChatPanel() {
         </div>
       </header>
       {fileName && <div className="chat-context" title={fileName}><BookOpen /><span>{fileName}</span></div>}
-      {isPdf && <p className="px-5 py-1.5 text-[11.5px] text-on-surface-muted">PDF는 화면에 보이는 쪽만 참고합니다. 이 대화는 저장되지 않습니다.</p>}
-      {isEpub && <div role="tablist" aria-label="읽기 도우미 보기" className="flex gap-1 border-b border-[var(--hair-2)] px-5 text-[12px]">
+      {isPdf && panel === 'chat' && <p className="px-5 py-1.5 text-[11.5px] text-on-surface-muted">PDF는 화면에 보이는 쪽만 참고합니다. 이 대화는 저장되지 않습니다.</p>}
+      {hasCoach && <div role="tablist" aria-label="읽기 도우미 보기" className="flex gap-1 border-b border-[var(--hair-2)] px-5 text-[12px]">
         {([['chat', '대화'], ['coach', '코치']] as const).map(([id, label]) => <button key={id} role="tab" aria-selected={panel === id} onClick={() => setCoachPanel(id)}
           className={`-mb-px border-b-2 px-2 py-1.5 ${panel === id ? 'border-accent font-semibold text-on-surface' : 'border-transparent text-on-surface-muted'}`}>{label}</button>)}
       </div>}

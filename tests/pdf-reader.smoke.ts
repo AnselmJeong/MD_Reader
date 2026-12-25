@@ -155,6 +155,11 @@ app.whenReady().then(async () => {
     await click('3D')
     await wait('!!window.__mdReader3dStage')
     await wait(`window.__mdReader3dStage.getCurrentPageIndex() === ${page}`, '3D opens at the same page')
+    // The coach asks once for each book how to help; this test reads without it.
+    const intake = `Array.from(document.querySelectorAll('[role="dialog"] button')).find(b => b.textContent.trim() === '지금은 그냥 읽을게요')`
+    await wait(`!!${intake}`, 'coach intake')
+    await run(`${intake}.click()`)
+    await wait(`!document.querySelector('[role="dialog"]')`, 'coach intake closed')
     await run(`window.__mdReader3dStage.goToPage(1)`)
     await footer('1 / 40')
     await pause(1500)

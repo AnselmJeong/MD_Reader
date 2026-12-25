@@ -4,6 +4,7 @@ import {
   COACH_FAMILIARITY, COACH_KIND_LABELS, COACH_PROACTIVITY, COACH_PURPOSES, estimatedLevels, isUserDeck, selectCoachCards,
   type CoachCard, type CoachDeck
 } from '../../../../shared/coach'
+import { useDocumentStore } from '../../store/useDocumentStore'
 import { currentChapterDecks, currentChapterStatus, linksKey, useCoachStore } from '../../store/useCoachStore'
 import { CoachCardBody, loadCoachImage, useCoachImage } from '../DocumentReader/CoachCard'
 import { askReviewAnswer, insertCoachCard } from '../DocumentReader/utils/coachActions'
@@ -133,6 +134,7 @@ export function CoachTab() {
   const [insertStatus, setInsertStatus] = useState('')
   const [inserting, setInserting] = useState(false)
   const bookTitle = useCoachStore(state => state.bookTitle)
+  const isEpub = useDocumentStore(state => state.activeTab?.kind === 'epub')
 
   useEffect(() => { void useCoachStore.getState().refreshUsage() }, [status?.status])
   // "부를 때만" builds the deck the first time the tab is opened for a chapter.
@@ -207,7 +209,7 @@ export function CoachTab() {
       </section>
     })}
 
-    {decks.length > 0 && chapterHref && <section className="coach-panel coach-export">
+    {decks.length > 0 && chapterHref && isEpub && <section className="coach-panel coach-export">
       <button disabled={inserting} className="coach-button" onClick={() => {
         setInserting(true)
         void insertOpenedCards(documentId, chapterHref, decks).then(setInsertStatus, error => setInsertStatus(String(error))).finally(() => setInserting(false))

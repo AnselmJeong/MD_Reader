@@ -467,8 +467,10 @@ export function coachHash(text: string): string {
 export function parseCoachDeck(raw: unknown, chapterText: string, earlier?: Map<string, CoachEarlierCard>): Omit<CoachDeck, 'key' | 'documentId' | 'chapterHref' | 'part' | 'model' | 'createdAt'> {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('코치 카드 응답이 올바른 JSON 객체가 아닙니다.')
   const data = raw as Record<string, unknown>
-  const haystack = normalizeCoachText(chapterText)
-  const anchored = (quote: string) => quote.length >= 2 && haystack.includes(normalizeCoachText(quote))
+  // Spaces do not count, as when the marks are placed: a PDF's Korean lines break inside words.
+  const bare = (text: string) => normalizeCoachText(text).replace(/\s/g, '')
+  const haystack = bare(chapterText)
+  const anchored = (quote: string) => quote.length >= 2 && haystack.includes(bare(quote))
   let dropped = 0
   const list = (value: unknown) => Array.isArray(value) ? value : []
   const sections = list(data.sections).flatMap((item) => {

@@ -12,11 +12,11 @@ const DWELL_MS = 20000
 const OPEN_MS = 800
 const HIDE_MS = 300
 /** How many chapters ahead of the reader are prepared: enough to stay ahead, not the whole book. */
-const PREFETCH_CHAPTERS = 3
+export const PREFETCH_CHAPTERS = 3
 /** Spine files looked at to find them (title pages, figures and notes are skipped). */
 const PREFETCH_SCAN = 12
 /** Shorter files are not counted as chapters to read ahead (they are prepared on arrival as before). */
-const PREFETCH_MIN_CHARS = 1000
+export const PREFETCH_MIN_CHARS = 1000
 
 export interface UpcomingChapter { href: string; label: string | null; text: string }
 
@@ -45,7 +45,7 @@ export type CoachEntry = { card: CoachCard; deck: CoachDeck }
 
 /**
  * The part of the reading coach that does not depend on how the book is drawn: deck requests,
- * which cards to mark, dwell signals, reviews and the hover card. The 2D (epub.js) and 3D views
+ * which cards to mark, dwell signals, reviews and the hover card. The 2D (epub.js), 3D and PDF views
  * each draw the marks and report hovers in their own way.
  */
 export function useCoachCore({
