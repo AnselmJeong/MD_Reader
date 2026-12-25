@@ -18,7 +18,7 @@ export function usePdfReading(tab: PdfDocumentTab, pdf: OpenPdf | null, place: {
   settled: boolean
 }) {
   const updatePdf = useDocumentStore(state => state.updatePdf)
-  const [outline, setOutline] = useState<PdfOutlineItem[]>([])
+  const [outline, setOutline] = useState<PdfOutlineItem[] | null>(null)
   const { page, zoom, settled } = place
   const pageCount = pdf?.doc.pageCount ?? 0
 
@@ -27,7 +27,7 @@ export function usePdfReading(tab: PdfDocumentTab, pdf: OpenPdf | null, place: {
     let cancelled = false
     pdf.engine.getBookmarks(pdf.doc).toPromise()
       .then(({ bookmarks }) => { if (!cancelled) setOutline(flattenOutline(bookmarks)) })
-      .catch(cause => console.error('[PDF] Failed to read the outline:', cause))
+      .catch(cause => { console.error('[PDF] Failed to read the outline:', cause); if (!cancelled) setOutline([]) })
     return () => { cancelled = true }
   }, [pdf])
 
@@ -54,7 +54,10 @@ export function usePdfReading(tab: PdfDocumentTab, pdf: OpenPdf | null, place: {
     return () => { cancelled = true; window.clearTimeout(timer) }
   }, [pdf, settled, tab.id, updatePdf, visibleKey])
 
-  return { outline, section: sectionAt(outline, page), pageCount, progress: pageCount > 1 ? (page - 1) / (pageCount - 1) : 0 }
+  const entries = outline ?? []
+  return {
+    outline: entries, isOutlineRead: outline !== null, section: sectionAt(entries, page), pageCount, progress: pageCount > 1 ? (page - 1) / (pageCount - 1) : 0
+  }
 }
 
 export function isEditableTarget(target: EventTarget | null): boolean {

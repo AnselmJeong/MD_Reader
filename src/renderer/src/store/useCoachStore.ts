@@ -29,9 +29,9 @@ interface CoachState {
   links: Record<string, CoachChapterLinks>
   memoryLinks: Record<string, CoachMemoryLinks>
   reviews: CoachReviewItem[]
-  /** Registered by the EPUB view: prepare the current chapter (force = regenerate). */
+  /** Registered by the open book view: prepare the current chapter (force = regenerate). */
   prepareCurrent: ((force: boolean) => void) | null
-  /** Registered by the EPUB view: locate a card in the rendered chapter. */
+  /** Registered by the open book view: locate a card in the rendered chapter. */
   resolveCard: ((card: CoachCard) => CoachCardContext) | null
 
   load: (documentId: string) => Promise<void>

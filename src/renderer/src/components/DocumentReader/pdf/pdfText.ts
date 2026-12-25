@@ -15,6 +15,8 @@ export interface TextMatch {
 }
 
 const PAGES_PER_READ = 20
+/** Text read ahead for the coach: a few pages at a time, so that drawing pages does not wait long. */
+const PAGES_PER_CHAPTER_READ = 4
 /** More than any page holds: the engine stops at the page's last character. */
 const WHOLE_PAGE = 100_000
 const MAX_MATCHES = 2000
@@ -83,7 +85,7 @@ export class PdfText {
   private readonly geometries = new Map<number, PdfPageGeometry>()
   private readonly loading = new Map<number, Promise<void>>()
   private readonly texts = new Map<number, string>()
-  private readonly charTexts = new Map<number, Promise<string[]>>()
+  private readonly charTexts = new Map<number, Promise<{ text: string; indices: number[] }>>()
 
   constructor(private readonly engine: PdfEngine, private readonly doc: PdfDocumentObject) {}
 
@@ -159,6 +161,19 @@ export class PdfText {
     return texts.join(' ').replace(/\s+/g, ' ').trim()
   }
 
+  private async readTexts(pages: number[]): Promise<void> {
+    const missing = pages.filter(page => !this.texts.has(page))
+    if (!missing.length) return
+    const texts = await this.engine.getTextSlices(this.doc, missing.map(pageIndex => ({ pageIndex, charIndex: 0, charCount: WHOLE_PAGE }))).toPromise()
+    missing.forEach((page, i) => this.texts.set(page, texts[i]))
+  }
+
+  /** The whole text of some pages, with their line breaks. */
+  async pageTexts(pages: number[]): Promise<string[]> {
+    for (let i = 0; i < pages.length; i += PAGES_PER_CHAPTER_READ) await this.readTexts(pages.slice(i, i + PAGES_PER_CHAPTER_READ))
+    return pages.map(page => this.texts.get(page) ?? '')
+  }
+
   /** Every place the query appears, in reading order; null if `isCancelled` said to stop. */
   async search(query: string, isCancelled: () => boolean): Promise<TextMatch[] | null> {
     const pattern = searchPattern(query)
@@ -166,11 +181,7 @@ export class PdfText {
     if (!pattern) return matches
     for (let first = 0; first < this.doc.pageCount; first += PAGES_PER_READ) {
       const pages = Array.from({ length: Math.min(PAGES_PER_READ, this.doc.pageCount - first) }, (_, i) => first + i)
-      const missing = pages.filter(page => !this.texts.has(page))
-      if (missing.length) {
-        const texts = await this.engine.getTextSlices(this.doc, missing.map(pageIndex => ({ pageIndex, charIndex: 0, charCount: WHOLE_PAGE }))).toPromise()
-        missing.forEach((page, i) => this.texts.set(page, texts[i]))
-      }
+      await this.readTexts(pages)
       if (isCancelled()) return null
       const clean = (text: string) => text.replace(/\s+/g, ' ')
       for (const page of pages) {
@@ -190,25 +201,31 @@ export class PdfText {
     return matches
   }
 
-  /** The spans of a page's matches, by their `order`. */
-  async matchSpans(query: string, page: number): Promise<TextSpan[]> {
-    const pattern = searchPattern(query)
-    if (!pattern) return []
+  /** A page's text, and which glyph each of its characters belongs to. */
+  chars(page: number): Promise<{ text: string; indices: number[] }> {
     // Characters the engine leaves out of a page's text still count in its indices, so the
     // characters are read one by one to know which index each belongs to.
     let chars = this.charTexts.get(page)
     if (!chars) {
-      chars = this.load(page).then(() => {
+      chars = this.load(page).then(async () => {
         const count = Math.max(0, ...(this.geometries.get(page)?.runs ?? []).map(run => run.charStart + run.glyphs.length))
-        return this.engine.getTextSlices(this.doc, Array.from({ length: count }, (_, charIndex) => ({ pageIndex: page, charIndex, charCount: 1 }))).toPromise()
+        const texts = await this.engine.getTextSlices(this.doc, Array.from({ length: count }, (_, charIndex) => ({ pageIndex: page, charIndex, charCount: 1 }))).toPromise()
+        const indices: number[] = []
+        texts.forEach((text, index) => { for (let i = 0; i < text.length; i++) indices.push(index) })
+        return { text: texts.join(''), indices }
       })
       chars.catch(() => this.charTexts.delete(page))
       this.charTexts.set(page, chars)
     }
-    const indices: number[] = []
-    const texts = await chars
-    texts.forEach((text, index) => { for (let i = 0; i < text.length; i++) indices.push(index) })
-    return [...texts.join('').matchAll(pattern)].map(found => ({
+    return chars
+  }
+
+  /** The spans of a page's matches, by their `order`. */
+  async matchSpans(query: string, page: number): Promise<TextSpan[]> {
+    const pattern = searchPattern(query)
+    if (!pattern) return []
+    const { text, indices } = await this.chars(page)
+    return [...text.matchAll(pattern)].map(found => ({
       start: { page, index: indices[found.index] },
       end: { page, index: indices[found.index + found[0].length - 1] }
     }))

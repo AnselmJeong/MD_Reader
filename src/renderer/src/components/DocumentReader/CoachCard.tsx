@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import { COACH_KIND_LABELS, coachImageKey, type CoachCard as CoachCardData, type CoachDeck, type CoachImage, type CoachImageCandidate } from '../../../../shared/coach'
 import { askCoachMore, insertCoachCard, markCardKnown, markKindUnwanted } from './utils/coachActions'
 import { useCoachStore } from '../../store/useCoachStore'
+import { useDocumentStore } from '../../store/useDocumentStore'
 
 /** Phase 5: where else the reader met this term, and their own notes about it. */
 export function CoachCardConnections({ card }: { card: CoachCardData }) {
@@ -113,6 +114,8 @@ export function CoachCardBody({ card, deck, image, onDone, compact = false }: { 
   const [status, setStatus] = useState('')
   const [busy, setBusy] = useState(false)
   const [picking, setPicking] = useState(false)
+  // A PDF has no commentary to put the card in.
+  const canInsert = useDocumentStore(state => state.activeTab?.kind === 'epub')
   useEffect(() => { setPicking(false) }, [card.id])
   const run = async (action: () => Promise<unknown>, done = true) => {
     setBusy(true)
@@ -152,7 +155,7 @@ export function CoachCardBody({ card, deck, image, onDone, compact = false }: { 
     )}
     <div className="mt-2 flex flex-wrap gap-1 text-[12px]">
       <button disabled={busy} className="rounded px-2 py-1 font-semibold text-accent hover:bg-[var(--ink-3)]" onClick={() => void run(() => askCoachMore(card, deck))}>더 자세히</button>
-      <button disabled={busy} className="rounded px-2 py-1 hover:bg-[var(--ink-3)]" onClick={() => void run(() => insertCoachCard(card, deck, image), false)}>EPUB에 넣기</button>
+      {canInsert && <button disabled={busy} className="rounded px-2 py-1 hover:bg-[var(--ink-3)]" onClick={() => void run(() => insertCoachCard(card, deck, image), false)}>EPUB에 넣기</button>}
       {!compact && <button disabled={busy} className="rounded px-2 py-1 text-on-surface-muted hover:bg-[var(--ink-3)]" onClick={() => setPicking(value => !value)}>{ready ? '그림 바꾸기' : '그림 찾기'}</button>}
       <button disabled={busy} className="rounded px-2 py-1 text-on-surface-muted hover:bg-[var(--ink-3)]" title="너무 쉬운 카드는 덜 보여 줍니다" onClick={() => void run(() => markCardKnown(card, deck))}>이미 알아요</button>
       <button disabled={busy} className="rounded px-2 py-1 text-on-surface-muted hover:bg-[var(--ink-3)]" title={`"${COACH_KIND_LABELS[card.kind]}" 카드를 덜 보여 줍니다`} onClick={() => void run(() => markKindUnwanted(card, deck))}>이런 건 그만</button>

@@ -10,7 +10,7 @@ import type { OpenPdf } from './usePdfReading'
 
 const SEARCH_DELAY_MS = 250
 
-export type PdfMarkStyle = EpubAnnotationStyle | 'selection' | 'match' | 'active-match'
+export type PdfMarkStyle = EpubAnnotationStyle | 'selection' | 'match' | 'active-match' | 'coach'
 export interface PdfMark { rect: Rect; style: PdfMarkStyle }
 interface Highlight { span: TextSpan; style: EpubAnnotationStyle }
 
@@ -243,6 +243,7 @@ export function usePdfMarks(tab: PdfDocumentTab, pdf: OpenPdf | null, currentPag
   }, [clearSelection, highlightSelection, openHighlight, selectedText, span])
 
   return {
+    text, span,
     marksOn, watchPages, followPages,
     isOnText, beginSelection, extendSelection, finishSelection, selectUnit, tap,
     clearSelection, highlightSelection, deleteHighlight, selectedText,

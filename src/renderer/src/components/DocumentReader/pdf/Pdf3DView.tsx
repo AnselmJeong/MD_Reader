@@ -7,14 +7,19 @@ import { GestureController } from '../../../book3d/ui/gestureController'
 import { isReaderInteractionBlocked } from '../../../lib/readerInteraction'
 import type { PdfDocumentTab } from '../../../store/useDocumentStore'
 import { useSettingsStore } from '../../../store/useSettingsStore'
+import { useCoachStore } from '../../../store/useCoachStore'
 import { useUIStore } from '../../../store/useUIStore'
+import { CoachHoverCard, CoachPendingCard } from '../CoachCard'
+import { CoachIntakeDialog } from '../CoachIntakeDialog'
+import { CoachRail } from '../CoachRail'
 import { ReadingPaneFooter, ReadingPaneHeader, ReadingSensesPanel } from '../ReadingChrome'
 import { closePdfEngine, createPdfEngine, pdfBuffer } from './pdfEngine'
 import { pdfTitle } from './pdfOutline'
 import { PdfToc } from './PdfToc'
 import { PdfMarksUi } from './PdfMarksUi'
 import type { PagePoint } from './pdfText'
-import { usePdfMarks } from './usePdfMarks'
+import { usePdfCoach } from './usePdfCoach'
+import { usePdfMarks, type PdfPlaces } from './usePdfMarks'
 import { isEditableTarget, usePdfReading } from './usePdfReading'
 
 /** A PDF's pages keep their own colours in the dark theme (figures would suffer): only the room goes dark. */
@@ -36,6 +41,7 @@ export function Pdf3DView({ tab }: { tab: PdfDocumentTab }) {
   const themeRef = useRef(theme)
   themeRef.current = theme
   const { showToC, toggleToC, focusMode, toggleFocusMode, setPdfViewMode } = useUIStore()
+  const coachEnabled = useCoachStore(state => Boolean(state.preferences?.enabled))
   const [adapter, setAdapter] = useState<PdfAdapter | null>(null)
   const [failed, setFailed] = useState(false)
   // The stage's page index is the page number; 0 is the blank leaf facing page 1.
@@ -98,11 +104,11 @@ export function Pdf3DView({ tab }: { tab: PdfDocumentTab }) {
   const page = Math.max(1, index)
   const left = index - (index % 2)
   const visiblePages = [left, left + 1].filter(number => number >= 1 && number <= (adapter?.doc.pageCount ?? 0))
-  const { outline, section, pageCount, progress } = usePdfReading(tab, adapter, { page, visiblePages, zoom: tab.zoom, settled: adapter !== null })
+  const { outline, isOutlineRead, section, pageCount, progress } = usePdfReading(tab, adapter, { page, visiblePages, zoom: tab.zoom, settled: adapter !== null })
   const goTo = useCallback((target: number) => stageRef.current?.goToPage(target, false), [])
 
   // ─── Text: selection, highlights, search (the stage's page index is the 0-based page plus one) ───
-  const marks = usePdfMarks(tab, adapter, page, String(left), {
+  const places: PdfPlaces = {
     root: () => hostRef.current,
     boxOf: (pageIndex, rects) => {
       const corners = rects.flatMap(({ origin, size }) => [
@@ -117,7 +123,9 @@ export function Pdf3DView({ tab }: { tab: PdfDocumentTab }) {
       return new DOMRect(x, y, Math.max(...corners.map(point => point.x)) - x, Math.max(...corners.map(point => point.y)) - y)
     },
     reveal: pageIndex => { if (!visiblePages.includes(pageIndex + 1)) goTo(pageIndex + 1) }
-  })
+  }
+  const marks = usePdfMarks(tab, adapter, page, String(left), places)
+  const coach = usePdfCoach(tab, marks.text, { outline: isOutlineRead ? outline : null, pageCount, visiblePages, boxOf: places.boxOf })
   const pointAt = (event: { clientX: number; clientY: number }): PagePoint | null => {
     const pick = stageRef.current?.pickPage(event.clientX, event.clientY)
     const at = pick && adapter?.fromSheet(pick.pageIndex, pick.u, pick.v)
@@ -130,10 +138,14 @@ export function Pdf3DView({ tab }: { tab: PdfDocumentTab }) {
   }
   const gestures = {
     ...marks, pointAt,
+    hover: coach.hover,
+    // A click on a card's words does not turn the page: the pointer has opened the card.
+    tap: (point: PagePoint | null) => marks.tap(point) || Boolean(coach.markAt(point)),
     drag: (start: { clientX: number; clientY: number }, event: PointerEvent) => {
       if (!dragRef.current) {
         const point = pointAt(start)
         if (!point) return
+        coach.hide()
         marks.beginSelection(point)
         dragRef.current = { frame: 0, last: event }
       }
@@ -153,6 +165,7 @@ export function Pdf3DView({ tab }: { tab: PdfDocumentTab }) {
   gestureRef.current = gestures
 
   const { followPages, marksOn, watchPages } = marks
+  const { marksOn: coachMarksOn } = coach
   // The pages a turn away are drawn ahead, so they get their marks ahead too.
   useEffect(() => {
     if (adapter) watchPages([-2, -1, 0, 1, 2, 3].map(step => left + step - 1).filter(number => number >= 0 && number < adapter.doc.pageCount))
@@ -163,7 +176,7 @@ export function Pdf3DView({ tab }: { tab: PdfDocumentTab }) {
     if (!adapter) return
     const queue = repaintRef.current
     for (let sheet = Math.max(1, left - 2); sheet <= Math.min(adapter.doc.pageCount, left + 3); sheet++) {
-      if (adapter.setMarks(sheet, marksOn(sheet - 1))) queue.pending.add(sheet)
+      if (adapter.setMarks(sheet, [...coachMarksOn(sheet - 1), ...marksOn(sheet - 1)])) queue.pending.add(sheet)
     }
     const next = () => {
       const stage = stageRef.current
@@ -173,7 +186,7 @@ export function Pdf3DView({ tab }: { tab: PdfDocumentTab }) {
       if (stage && sheets.length) stage.repaintPages(sheets).catch(cause => console.error('[3D] Failed to redraw pages:', cause)).finally(next)
     }
     if (!queue.running) next()
-  }, [adapter, left, marksOn])
+  }, [adapter, coachMarksOn, left, marksOn])
 
   useEffect(() => {
     const host = hostRef.current
@@ -181,13 +194,17 @@ export function Pdf3DView({ tab }: { tab: PdfDocumentTab }) {
     let frame = 0
     const follow = () => { cancelAnimationFrame(frame); frame = requestAnimationFrame(() => { frame = 0; followPages() }) }
     const hover = (event: PointerEvent) => {
-      if (!event.buttons) host.style.cursor = gestureRef.current.isOnText(gestureRef.current.pointAt(event)) ? 'text' : ''
+      if (event.buttons) return
+      const point = gestureRef.current.pointAt(event)
+      host.style.cursor = gestureRef.current.hover(point) ? 'help' : gestureRef.current.isOnText(point) ? 'text' : ''
     }
+    const leave = () => { gestureRef.current.hover(null) }
     host.addEventListener('wheel', follow)
     host.addEventListener('pointermove', hover)
+    host.addEventListener('pointerleave', leave)
     const observer = new ResizeObserver(follow)
     observer.observe(host)
-    return () => { cancelAnimationFrame(frame); host.removeEventListener('wheel', follow); host.removeEventListener('pointermove', hover); observer.disconnect() }
+    return () => { cancelAnimationFrame(frame); host.removeEventListener('wheel', follow); host.removeEventListener('pointermove', hover); host.removeEventListener('pointerleave', leave); observer.disconnect() }
   }, [followPages])
 
   useEffect(() => {
@@ -217,16 +234,25 @@ export function Pdf3DView({ tab }: { tab: PdfDocumentTab }) {
             <p className="text-on-surface-muted">암호가 걸려 있거나 손상된 파일인지 확인해 주세요.</p>
           </div>
         )}
+        {coachEnabled && coach.isTextless && <div className="epub-3d-note ui-text">글자 정보가 없는 PDF(스캔본)에는 코치 카드를 만들 수 없습니다.</div>}
       </div>
 
       <button onClick={() => stageRef.current?.prevPage()} className="epub-page-button epub-page-button-left" title="이전 쪽">‹</button>
       <button onClick={() => stageRef.current?.nextPage()} className="epub-page-button epub-page-button-right" title="다음 쪽">›</button>
       <div className="epub-view-controls ui-text">
         <button onClick={() => setPdfViewMode('2d')} title="2D 보기로 돌아가기">2D로</button>
+        <button onClick={() => useCoachStore.getState().setIntakeOpen(true)} aria-pressed={coachEnabled} className={coachEnabled ? 'active' : ''} title="독서 코치 설정">코치</button>
       </div>
       <ReadingPaneFooter progress={progress} detail={pageCount ? `${visiblePages.join('–')} / ${pageCount}쪽` : '3D'} />
       <ReadingSensesPanel pageOnly />
-      <PdfMarksUi marks={marks} />
+      <PdfMarksUi marks={marks} onAsk={coach.recordMiss} onCoachCard={(...selection) => { void coach.createCardFromSelection(...selection) }} />
+      <CoachIntakeDialog />
+      <CoachRail visibleText={coach.visibleText} atChapterEnd={coach.atChapterEnd} />
+      {coach.pendingCard && !coach.hovered && <CoachPendingCard {...coach.pendingCard} onClose={coach.closePending} />}
+      {coach.hovered && (
+        <CoachHoverCard key={coach.hovered.card.id} card={coach.hovered.card} deck={coach.hovered.deck} rect={coach.hovered.rect}
+          cardRef={coach.cardRef} {...coach.hoverHandlers} />
+      )}
     </div>
   )
 }
