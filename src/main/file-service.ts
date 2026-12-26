@@ -50,7 +50,8 @@ const store = new SimpleStore<FileStoreData>('md-reader-files', {
   bibliographyPaths: {}
 })
 
-const MAX_RECENT = 20
+/** The bookshelf shows them all, so this is the size of the library rather than of a short history. */
+const MAX_RECENT = 300
 
 export async function readFileWithBib(filePath: string): Promise<{ content: string } & BibliographyResult> {
   const customPath = store.get('bibliographyPaths')[path.resolve(filePath)] ?? null

@@ -14,7 +14,7 @@ import {
 import type { CoachDeckRequest, CoachEvent, CoachImageCandidate, CoachSelectionCardRequest, CoachLinksRequest, CoachPreferences, CoachReviewRequest, CoachSettings } from '../shared/coach'
 import type { SaveCommentary } from '../shared/commentary'
 import { readDocumentFile, getRecentFiles, addRecentFile, removeRecentFiles, writeFileContent, setDocumentBibliography } from './file-service'
-import { getRecentFileInfo, getRecentFileCover, getRecentFileDocumentId, readRecentPdf, saveRecentPageCover } from './recent-library-service'
+import { getRecentFileInfo, getRecentFileCover, getRecentFileDetails, getRecentFileDocumentId, readRecentPdf, saveRecentPageCover, writeRecentFileIntro } from './recent-library-service'
 import { removeCustomCover, setCustomCoverFromFile } from './custom-cover-service'
 import { adoptBook, ensureDownloaded, findSyncedCopy, noteDocumentOpened, registerSyncHandlers, scheduleSync, syncBeforeOpen, watchDataChanges } from './sync/sync-service'
 import { listModels, generateChatTitle } from './ai-service'
@@ -198,6 +198,8 @@ export function registerIpcHandlers(): void {
     return getRecentFileInfo(paths)
   })
   ipcMain.handle('file:recent-cover', (_event, filePath: string) => getRecentFileCover(filePath))
+  ipcMain.handle('file:recent-details', (_event, filePath: string) => getRecentFileDetails(filePath))
+  ipcMain.handle('file:recent-intro', (_event, filePath: string, pdfText?: string) => writeRecentFileIntro(filePath, pdfText))
   ipcMain.handle('file:recent-pdf', (_event, filePath: string) => readRecentPdf(filePath))
   ipcMain.handle('file:recent-cover:page', (_event, filePath: string, image: string | null) => saveRecentPageCover(filePath, image))
   // A cover the user picks lives beside the library, keyed by the book's id: the EPUB is never rewritten.

@@ -7,6 +7,10 @@ import { DOMParser, type Element as XmlElement } from '@xmldom/xmldom'
 import { readFileTolerant } from './safe-read'
 import { readCommentaryEpub } from './commentary-epub'
 import { readCustomCover } from './custom-cover-service'
+import { getBookIntro, writeBookIntro } from './book-intro-service'
+import { getEpubReadingProgress } from './epub-reading-progress-service'
+import { getPdfReadingProgress } from './pdf-reading-progress-service'
+import { estimatePages } from '../shared/bookshelf'
 
 export type RecentFileStatus = 'ok' | 'missing' | 'offline'
 export interface RecentFileInfo { filePath: string; status: RecentFileStatus }
@@ -22,10 +26,30 @@ export interface RecentFileCover {
   pageCover?: 'page' | 'none'
   /** True when the window should draw the PDF's first page and hand it to `saveRecentPageCover`. */
   wantsPageCover?: boolean
+  /** About how many printed pages it has, for the thickness of its spine (null: not known yet). */
+  pages?: number | null
+  /** The publisher's description, from the EPUB or the front matter. */
+  description?: string | null
+  /** How the text begins, for a book without a description. */
+  excerpt?: string | null
+}
+
+/** What the bookshelf shows about a book before it is opened. */
+export interface RecentFileDetails {
+  pages: number | null
+  description: string | null
+  excerpt: string | null
+  /** Written by the AI because the user asked for it. */
+  intro: string | null
+  /** 0 to 1. */
+  progress: number | null
+  chapter: string | null
+  page: number | null
+  lastReadAt: number | null
 }
 
 const STAT_TIMEOUT_MS = 2500
-const COVER_WIDTH = 320
+const COVER_WIDTH = 480
 const MAX_COVER_IMAGE_BYTES = 30 * 1024 * 1024
 
 const withTimeout = <T>(promise: Promise<T>, ms: number) => new Promise<T>((resolve, reject) => {
@@ -84,15 +108,69 @@ function findEntry(zip: JSZip, name: string) {
   return zip.file(name) ?? zip.file(new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i'))[0] ?? null
 }
 
-async function epubCover(buffer: Buffer): Promise<RecentFileCover> {
+const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', mdash: '—', ndash: '–', hellip: '…', lsquo: '‘', rsquo: '’', ldquo: '“', rdquo: '”' }
+function htmlText(html: string): string {
+  return html
+    .replace(/<(style|script|head|rt|rp)\b[\s\S]*?<\/\1\s*>/gi, ' ')
+    .replace(/<\/(p|div|h[1-6]|li|blockquote|tr)\s*>|<br\b[^>]*>/gi, '\n')
+    .replace(/<[^>]+>/g, '')
+    .replace(/&(#x[\da-f]+|#\d+|\w+);/gi, (whole, name: string) => {
+      if (name[0] !== '#') return ENTITIES[name.toLowerCase()] ?? whole
+      const code = /^#x/i.test(name) ? parseInt(name.slice(2), 16) : parseInt(name.slice(1), 10)
+      return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : ''
+    })
+    .replace(/[ \t\r\u00a0]+/g, ' ').replace(/ ?\n[ \n]*/g, '\n').trim()
+}
+
+/** Converters leave notes such as "Compiled from sources in /Users/…" where the description belongs. */
+const realDescription = (text: string) => text.length < 20 || /(^|\s)(~|\/(Users|Volumes|home|tmp|private))\/|[A-Z]:\\/.test(text) ? null : text.slice(0, 3000)
+
+const MAX_EXCERPT = 420
+const FRONT_MATTER = /copyright|©|all rights reserved|\bisbn\b|저작권|판권|무단 ?(전재|복제)|translated by|table of contents/i
+
+/** The first real sentences: headings, title pages and copyright notices are passed over. */
+function excerptOf(text: string): string | null {
+  let excerpt = ''
+  for (const line of text.slice(0, 60_000).split('\n')) {
+    const paragraph = line.trim()
+    if (paragraph.length < 60 || FRONT_MATTER.test(paragraph)) continue
+    excerpt = excerpt ? `${excerpt}\n${paragraph}` : paragraph
+    if (excerpt.length >= 200) break
+  }
+  if (!excerpt) return null
+  return excerpt.length > MAX_EXCERPT ? `${excerpt.slice(0, MAX_EXCERPT).trimEnd()}…` : excerpt
+}
+
+/** An EPUB's text in reading order. */
+async function epubText(zip: JSZip, opfPath: string, opf: ReturnType<DOMParser['parseFromString']>): Promise<string> {
+  const hrefs = new Map(elements(opf, 'item').map(item => [item.getAttribute('id'), item.getAttribute('href')]))
+  const parts: string[] = []
+  for (const itemref of elements(opf, 'itemref')) {
+    const href = hrefs.get(itemref.getAttribute('idref'))
+    const html = href ? await findEntry(zip, resolveZipPath(opfPath, href))?.async('string') : null
+    if (html) parts.push(htmlText(html))
+  }
+  return parts.join('\n')
+}
+
+async function openEpub(buffer: Buffer) {
   const zip = await JSZip.loadAsync(buffer)
   const container = await findEntry(zip, 'META-INF/container.xml')?.async('string')
   const opfPath = container?.match(/full-path\s*=\s*["']([^"']+)["']/i)?.[1]
   const opfText = opfPath ? await findEntry(zip, opfPath)?.async('string') : null
-  if (!opfPath || !opfText) return { title: null, author: null, cover: null }
-  const opf = new DOMParser().parseFromString(opfText, 'application/xml')
+  return opfPath && opfText ? { zip, opfPath, opf: new DOMParser().parseFromString(opfText, 'application/xml') } : null
+}
+
+async function epubCover(buffer: Buffer): Promise<RecentFileCover> {
+  const book = await openEpub(buffer)
+  if (!book) return { title: null, author: null, cover: null, pages: null }
+  const { zip, opfPath, opf } = book
   const title = firstText(opf, 'dc:title', 'title')
   const author = firstText(opf, 'dc:creator', 'creator')
+  // Some books carry their description as escaped HTML.
+  const description = realDescription(htmlText(firstText(opf, 'dc:description', 'description') ?? ''))
+  const text = await epubText(zip, opfPath, opf).catch(() => '')
+  const about = { title, author, description, pages: text ? estimatePages(text) : null, excerpt: excerptOf(text) }
   const items = elements(opf, 'item')
   const isImage = (item: XmlElement) => /^image\//i.test(item.getAttribute('media-type') ?? '') || /\.(jpe?g|png|gif|webp)$/i.test(item.getAttribute('href') ?? '')
 
@@ -116,13 +194,13 @@ async function epubCover(buffer: Buffer): Promise<RecentFileCover> {
   }
 
   const entry = imagePath ? findEntry(zip, imagePath) : null
-  if (!entry) return { title, author, cover: null }
+  if (!entry) return { ...about, cover: null }
   const bytes = await entry.async('nodebuffer')
-  if (bytes.length > MAX_COVER_IMAGE_BYTES) return { title, author, cover: null }
+  if (bytes.length > MAX_COVER_IMAGE_BYTES) return { ...about, cover: null }
   const image = nativeImage.createFromBuffer(bytes)
-  if (image.isEmpty()) return { title, author, cover: null }
+  if (image.isEmpty()) return { ...about, cover: null }
   const resized = image.getSize().width > COVER_WIDTH ? image.resize({ width: COVER_WIDTH, quality: 'good' }) : image
-  return { title, author, cover: `data:image/jpeg;base64,${resized.toJPEG(82).toString('base64')}` }
+  return { ...about, cover: `data:image/jpeg;base64,${resized.toJPEG(82).toString('base64')}` }
 }
 
 const sha256 = (data: Buffer | string) => createHash('sha256').update(data).digest('hex')
@@ -132,6 +210,14 @@ async function epubDocumentId(buffer: Buffer): Promise<string | null> {
   try { return sha256(await readCommentaryEpub(buffer, false)) } catch { return null }
 }
 
+const plainMarkdown = (content: string) => content
+  .replace(/^---\s*\n[\s\S]*?\n---\s*\n/, '')
+  .replace(/^(```|~~~)[\s\S]*?^\1.*$/gm, '')
+  .replace(/^#+\s.*$/gm, '')
+  .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
+  .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+  .replace(/[*_`>]/g, '')
+
 async function markdownTitle(filePath: string): Promise<RecentFileCover> {
   const content = await readFileTolerant(filePath, 'utf-8')
   const text = content.slice(0, 8000)
@@ -139,7 +225,9 @@ async function markdownTitle(filePath: string): Promise<RecentFileCover> {
   const unquote = (value?: string) => value?.trim().replace(/^["']|["']$/g, '') || null
   const title = unquote(frontmatter.match(/^title:\s*(.+)$/m)?.[1]) ?? unquote(text.match(/^#\s+(.+)$/m)?.[1])
   const author = unquote(frontmatter.match(/^author:\s*(.+)$/m)?.[1])
-  return { title, author, cover: null, documentId: sha256(content.replace(/\r\n/g, '\n')) }
+  const description = unquote(frontmatter.match(/^(?:description|abstract|subtitle):\s*([^|>\s].*)$/m)?.[1])
+  const body = plainMarkdown(content)
+  return { title, author, cover: null, description, pages: estimatePages(body), excerpt: excerptOf(body), documentId: sha256(content.replace(/\r\n/g, '\n')) }
 }
 
 const isPdf = (filePath: string) => path.extname(filePath).toLowerCase() === '.pdf'
@@ -174,6 +262,8 @@ async function loadCover(filePath: string): Promise<RecentFileCover> {
   const cacheFile = path.join(coverDir(), `${key}.json`)
   try {
     const stored = JSON.parse(await fs.readFile(cacheFile, 'utf-8')) as RecentFileCover
+    // Entries cached before the bookshelf know nothing of the book's length or text: read it again, once.
+    if (stored.pages === undefined && !isPdf(filePath)) throw new Error('outdated')
     // Entries cached before custom covers existed have no document id yet: work it out once.
     if (stored.documentId === undefined) {
       stored.documentId = (await readCover(filePath)).documentId ?? null
@@ -181,7 +271,7 @@ async function loadCover(filePath: string): Promise<RecentFileCover> {
     }
     memoryCache.set(key, stored)
     return stored
-  } catch { /* not cached yet */ }
+  } catch { /* not cached yet, or outdated */ }
 
   const result = await readCover(filePath)
   memoryCache.set(key, result)
@@ -206,7 +296,9 @@ export async function getRecentFileDocumentId(filePath: string): Promise<string>
 
 export async function getRecentFileCover(filePath: string): Promise<RecentFileCover> {
   try {
-    const base = await loadCoverOnce(filePath)
+    let base = await loadCoverOnce(filePath)
+    // A PDF's length is known once it has been opened.
+    if (isPdf(filePath) && base.documentId) base = { ...base, pages: getPdfReadingProgress(base.documentId, filePath)?.pageCount || null }
     const custom = await readCustomCover(base.documentId)
     if (custom) return { ...base, cover: custom, customCover: true }
     return { ...base, customCover: false, wantsPageCover: isPdf(filePath) && !base.pageCover }
@@ -214,6 +306,33 @@ export async function getRecentFileCover(filePath: string): Promise<RecentFileCo
     console.error(`[Covers] Could not read cover for ${filePath}:`, error)
     return { title: null, author: null, cover: null }
   }
+}
+
+export async function getRecentFileDetails(filePath: string): Promise<RecentFileDetails> {
+  const { documentId, pages = null, description = null, excerpt = null } = await loadCoverOnce(filePath)
+  const details: RecentFileDetails = { pages, description, excerpt, intro: getBookIntro(documentId), progress: null, chapter: null, page: null, lastReadAt: null }
+  if (!documentId) return details
+  if (isPdf(filePath)) {
+    const read = getPdfReadingProgress(documentId, filePath)
+    if (!read) return details
+    return { ...details, pages: read.pageCount || null, page: read.page, progress: read.pageCount ? Math.min(1, read.page / read.pageCount) : null, lastReadAt: read.updatedAt }
+  }
+  if (path.extname(filePath).toLowerCase() !== '.epub') return details
+  const read = getEpubReadingProgress({ documentId, filePath })
+  return read ? { ...details, progress: read.progress ?? null, chapter: read.chapterLabel ?? null, lastReadAt: read.updatedAt } : details
+}
+
+/** Has the AI write an introduction. A PDF's text comes from the window, where PDFium runs. */
+export async function writeRecentFileIntro(filePath: string, pdfText?: string): Promise<string> {
+  const { documentId, title, author } = await loadCoverOnce(filePath)
+  if (!documentId) throw new Error('이 책을 읽을 수 없습니다.')
+  let text = ''
+  if (isPdf(filePath)) text = typeof pdfText === 'string' ? pdfText : ''
+  else if (path.extname(filePath).toLowerCase() === '.epub') {
+    const book = await openEpub(await readFileTolerant(filePath))
+    if (book) text = await epubText(book.zip, book.opfPath, book.opf)
+  } else text = plainMarkdown(await readFileTolerant(filePath, 'utf-8'))
+  return writeBookIntro({ documentId, title: title ?? path.basename(filePath, path.extname(filePath)), author, text })
 }
 
 /** The bytes of a PDF in the library, for drawing its cover (PDFium runs in the window, not here). */

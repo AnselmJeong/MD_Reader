@@ -9,6 +9,8 @@ export interface PdfReadingProgress {
   zoom: number | null
 }
 
+export interface StoredPdfReadingProgress extends PdfReadingProgress { pageCount: number; updatedAt: number }
+
 export interface SavePdfReadingProgressParams extends PdfReadingProgress {
   documentId: string
   fileName: string
@@ -38,11 +40,12 @@ function getDb(): Database.Database {
 }
 
 /** By content, or by path for a file that was edited (annotated in another app, say) since. */
-export function getPdfReadingProgress(documentId: string, filePath: string): PdfReadingProgress | null {
+export function getPdfReadingProgress(documentId: string, filePath: string): StoredPdfReadingProgress | null {
   const database = getDb()
-  const row = database.prepare('SELECT page, zoom FROM pdf_reading_progress WHERE document_id = ?').get(documentId)
-    ?? database.prepare('SELECT page, zoom FROM pdf_reading_progress WHERE file_path = ? ORDER BY updated_at DESC LIMIT 1').get(filePath)
-  return (row as PdfReadingProgress | undefined) ?? null
+  const columns = 'page, zoom, page_count AS pageCount, updated_at AS updatedAt'
+  const row = database.prepare(`SELECT ${columns} FROM pdf_reading_progress WHERE document_id = ?`).get(documentId)
+    ?? database.prepare(`SELECT ${columns} FROM pdf_reading_progress WHERE file_path = ? ORDER BY updated_at DESC LIMIT 1`).get(filePath)
+  return (row as StoredPdfReadingProgress | undefined) ?? null
 }
 
 export function savePdfReadingProgress(params: SavePdfReadingProgressParams): void {
