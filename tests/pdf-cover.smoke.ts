@@ -43,7 +43,7 @@ app.whenReady().then(async () => {
     for (let i = 0; i < 200; i++) { if (await run(code)) return; await pause(50) }
     throw new Error('Timed out: ' + label)
   }
-  const card = (file: string) => `[...document.querySelectorAll('.book-card')].find(c => c.querySelector('.book-open').title === ${JSON.stringify(file)})`
+  const card = (file: string) => `[...document.querySelectorAll('.book-card')].find(c => c.dataset.path === ${JSON.stringify(file)})`
   const cover = (file: string) => wait(`!!${card(file)}?.querySelector('.book-cover-image')?.naturalWidth`, `cover of ${path.basename(file)}`)
   const load = () => win.loadFile(path.resolve('out/renderer/index.html')).catch(() => undefined)
   try {

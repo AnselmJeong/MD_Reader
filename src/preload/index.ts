@@ -157,6 +157,20 @@ export interface RecentCover {
   customCover?: boolean
   /** A PDF whose first page has not been drawn as its cover yet. */
   wantsPageCover?: boolean
+  /** About how many printed pages it has; null when not known yet. */
+  pages?: number | null
+}
+
+/** What the bookshelf shows about a book before it is opened. */
+export interface RecentDetails {
+  pages: number | null
+  description: string | null
+  excerpt: string | null
+  intro: string | null
+  progress: number | null
+  chapter: string | null
+  page: number | null
+  lastReadAt: number | null
 }
 
 export interface ElectronAPI {
@@ -174,6 +188,9 @@ export interface ElectronAPI {
     getRecent: () => Promise<string[]>
     getRecentInfo: (paths: string[]) => Promise<Array<{ filePath: string; status: 'ok' | 'missing' | 'offline' }>>
     getRecentCover: (path: string) => Promise<RecentCover>
+    getRecentDetails: (path: string) => Promise<RecentDetails>
+    /** Has the AI write a short introduction, and keeps it. A PDF's text is passed in. */
+    writeRecentIntro: (path: string, pdfText?: string) => Promise<string>
     /** A PDF's bytes, and its first page drawn as a cover (null: it could not be drawn). */
     readRecentPdf: (path: string) => Promise<Uint8Array>
     saveRecentPageCover: (path: string, image: string | null) => Promise<RecentCover>
@@ -358,6 +375,8 @@ const api: ElectronAPI = {
     getRecent: () => ipcRenderer.invoke('file:recent-list'),
     getRecentInfo: (paths: string[]) => ipcRenderer.invoke('file:recent-info', paths),
     getRecentCover: (path: string) => ipcRenderer.invoke('file:recent-cover', path),
+    getRecentDetails: (path: string) => ipcRenderer.invoke('file:recent-details', path),
+    writeRecentIntro: (path: string, pdfText?: string) => ipcRenderer.invoke('file:recent-intro', path, pdfText),
     readRecentPdf: (path: string) => ipcRenderer.invoke('file:recent-pdf', path),
     saveRecentPageCover: (path: string, image: string | null) => ipcRenderer.invoke('file:recent-cover:page', path, image),
     setRecentCover: (path: string, imagePath?: string | null) => ipcRenderer.invoke('file:recent-cover:set', path, imagePath ?? null),

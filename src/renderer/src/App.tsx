@@ -6,6 +6,7 @@ import { ChatPanel } from './components/ChatPanel/ChatPanel'
 import { StatusBar } from './components/StatusBar'
 import { SettingsModal } from './components/SettingsModal'
 import { WelcomeScreen } from './components/WelcomeScreen'
+import { BookOpening } from './components/Bookshelf/BookOpening'
 import { DocumentTabs } from './components/DocumentTabs'
 import { useDocumentStore } from './store/useDocumentStore'
 import { useChatStore } from './store/useChatStore'
@@ -341,6 +342,7 @@ export default function App() {
             >
               {activeTab && <div className="reader-layer absolute inset-0" data-hidden={showHome ? 'true' : undefined} aria-hidden={showHome} inert={showHome}><DocumentReader /></div>}
               {(showHome || !activeTab) && <WelcomeScreen onOpenFile={handleOpenFile} onDocumentOpened={() => setShowHome(false)} />}
+              <BookOpening />
             </div>
           </div>
         </div>

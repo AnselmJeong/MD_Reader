@@ -225,7 +225,7 @@ export function Pdf3DView({ tab }: { tab: PdfDocumentTab }) {
       <ReadingPaneHeader label={section?.label ?? pdfTitle(tab.fileName)} progress={progress} showToC={showToC} onToggleFocusMode={toggleFocusMode} onToggleToC={toggleToC} />
       {showToC && <PdfToc outline={outline} current={section} onNavigate={goTo} onClose={toggleToC} />}
 
-      <div className="reading-viewport epub-3d-viewport">
+      <div className="reading-viewport epub-3d-viewport" data-book-status={failed ? 'error' : adapter ? 'ready' : 'loading'}>
         <div ref={hostRef} className="epub-3d-host" aria-label="3D 책" />
         {!adapter && !failed && <div className="epub-3d-status ui-text">3D 책을 준비하는 중…</div>}
         {failed && (

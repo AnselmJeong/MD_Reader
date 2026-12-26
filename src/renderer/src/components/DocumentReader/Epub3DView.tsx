@@ -730,7 +730,7 @@ export function Epub3DView({ tab }: { tab: EpubDocumentTab }) {
         </TocPanel>
       )}
 
-      <div className="reading-viewport epub-3d-viewport">
+      <div className="reading-viewport epub-3d-viewport" data-book-status={status}>
         <div ref={hostRef} className="epub-3d-host" aria-label="3D 책" />
         {status === 'loading' && <div className="epub-3d-status ui-text">3D 책을 준비하는 중…</div>}
         {status === 'error' && (
