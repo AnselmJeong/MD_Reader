@@ -68,6 +68,18 @@ app.whenReady().then(async () => {
     await wait(`${card(gone)}.dataset.status === 'missing'`, 'the lost book is marked')
     await pause(400); await shot('home')
 
+    // A book under the pointer moves out of its row and its neighbour a little; both go back.
+    const lift = (file: string) => run(`new DOMMatrix(getComputedStyle(${card(file)}.querySelector('.book-open')).transform).f`)
+    const at = await run(`(() => { const r = ${card(books[8])}.getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.bottom - 3) } })()`)
+    win.webContents.sendInputEvent({ type: 'mouseMove', ...at })
+    await pause(700)
+    assert.deepEqual([await lift(books[8]), await lift(books[7]), await lift(books[6])], [-9, -3, 0])
+    assert.ok(await run(`document.elementFromPoint(${at.x}, ${at.y}).closest('.book-open') === ${card(books[8])}.querySelector('.book-open')`), 'its lower edge can still be clicked')
+    await shot('hover')
+    win.webContents.sendInputEvent({ type: 'mouseMove', x: 5, y: 400 })
+    await pause(800)
+    assert.equal(await lift(books[8]), 0)
+
     // A book that has its own description.
     await pick(books[1])
     await wait(`document.querySelector('.detail-about').textContent === '프루스트를 삶과 죽음의 작가로 읽는다.둘째 문단.'`, 'description')

@@ -65,7 +65,7 @@ export interface SpineText { fontSize: number; lines: 1 | 2; upright: boolean }
 /** Fits a title along `length` pixels of a spine `thickness` wide. Thin books and long titles are set sideways. */
 export function fitSpineText(title: string, thickness: number, length: number): SpineText {
   const dense = title.match(HANGUL_OR_CJK)?.length ?? 0
-  const sideways = Math.max(1, dense * 0.96 + (title.length - dense) * 0.61)
+  const sideways = Math.max(1, dense * 0.96 + (title.length - dense) * 0.68)
   if (dense > 0 && dense >= title.replace(/\s/g, '').length * 0.7 && thickness >= 30) {
     const fontSize = Math.min(thickness * 0.5, length / (dense * 1.08 + (title.length - dense) * 0.4), 19)
     if (fontSize >= 13) return { fontSize: Math.floor(fontSize * 2) / 2, lines: 1, upright: true }
