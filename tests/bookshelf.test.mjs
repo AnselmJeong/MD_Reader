@@ -13,7 +13,7 @@ test('every book stands on the shelf exactly once, and no shelf is overfull', ()
     assert.deepEqual(idsOf(shelves).sort(), list.map(book => book.id).sort(), `${count} books at ${width}`)
     assert.equal(shelves.reduce((sum, shelf) => sum + shelf.count, 0), count)
     for (const shelf of shelves) {
-      let used = shelf.decor ? 106 : 0
+      let used = shelf.decor ? 132 : 0
       shelf.items.forEach((item, index) => {
         if (item.kind === 'stack') { used += 26 + Math.max(...item.ids.map(id => byId.get(id).height)); return }
         const book = byId.get(item.id)
@@ -48,15 +48,16 @@ test('spines carry the main title only', () => {
 })
 
 test('short Korean titles stand upright, thin books and long titles are set sideways', () => {
-  assert.equal(fitSpineText('불가능한 바다', 40, 130).upright, true)
-  assert.equal(fitSpineText('불가능한 바다', 26, 130).upright, false)
-  assert.equal(fitSpineText('The World According to Proust', 40, 130).upright, false)
-  assert.equal(fitSpineText('The Long and Winding History of Everything Ever Written', 44, 130).lines, 2)
+  assert.equal(fitSpineText('불가능한 바다', 54, 200).upright, true)
+  assert.equal(fitSpineText('불가능한 바다', 40, 200).upright, false)
+  assert.equal(fitSpineText('The World According to Proust', 54, 200).upright, false)
+  assert.equal(fitSpineText('The Long and Winding History of Everything Ever Written', 60, 200).lines, 2)
+  assert.ok(fitSpineText('시간 속에서 살기', 51, 190).fontSize >= 20)
 })
 
 test('spine colours come from the cover and stay readable', () => {
   const pixels = []
   for (let i = 0; i < 1000; i++) pixels.push(...(i < 800 ? [20, 40, 120] : [240, 200, 40]), 255)
-  assert.deepEqual(colorsFromPixels(pixels), { background: 'rgb(20, 40, 120)', foreground: 'rgb(250, 244, 230)', accent: 'rgb(240, 200, 40)', onAccent: 'rgb(30, 26, 24)' })
+  assert.deepEqual(colorsFromPixels(pixels), { background: 'rgb(20, 40, 120)', foreground: 'rgb(250, 244, 230)', accent: 'rgb(240, 200, 40)', onAccent: 'rgb(30, 26, 24)', detail: 'rgb(240, 200, 40)' })
   assert.equal(colorsFromPixels([250, 250, 250, 255]).foreground, 'rgb(30, 26, 24)')
 })

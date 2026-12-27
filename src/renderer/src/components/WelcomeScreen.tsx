@@ -14,7 +14,7 @@ import { Button } from './ui/button'
 import { Empty, EmptyHeader, EmptyMedia, EmptyTitle, EmptyDescription } from './ui/empty'
 import { Alert, AlertDescription } from './ui/alert'
 
-interface WelcomeScreenProps { onOpenFile: () => void; onDocumentOpened: () => void }
+interface WelcomeScreenProps { onOpenFile: () => void; onDocumentOpened: () => void; onResizePanel: () => void }
 
 const isImageFile = (file: File) => file.type.startsWith('image/') || /\.(jpe?g|png|webp|gif|heic|tiff?|bmp)$/i.test(file.name)
 const errorText = (e: unknown, fallback: string) => e instanceof Error ? e.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') || fallback : fallback
@@ -23,7 +23,7 @@ const errorText = (e: unknown, fallback: string) => e instanceof Error ? e.messa
 const coverCache = new Map<string, CoverInfo>()
 const statusCache = new Map<string, FileStatus>()
 
-export function WelcomeScreen({ onOpenFile, onDocumentOpened }: WelcomeScreenProps) {
+export function WelcomeScreen({ onOpenFile, onDocumentOpened, onResizePanel }: WelcomeScreenProps) {
   const { recentFiles, setDocument, setRecentFiles } = useDocumentStore()
   const [query, setQuery] = useState('')
   const [opening, setOpening] = useState<string | null>(null)
@@ -86,6 +86,9 @@ export function WelcomeScreen({ onOpenFile, onDocumentOpened }: WelcomeScreenPro
   const shown = needle ? books.filter(book => `${filename(book.path)} ${book.title} ${book.author ?? ''}`.toLowerCase().includes(needle)) : books
   const missing = recentFiles.filter(path => statuses.get(path) === 'missing')
   const pickedBook = picked && books.find(book => book.path === picked.path)
+  // Until a book is picked, the sidebar shows the one read last, ready to go on with.
+  const panelBook = pickedBook || books.find(book => book.status !== 'missing') || books[0]
+  const panelWidth = useUIStore(state => state.chatWidth)
 
   const removeRecent = async (paths: string[]) => {
     const next = await window.api.file.removeRecent(paths)
@@ -94,6 +97,14 @@ export function WelcomeScreen({ onOpenFile, onDocumentOpened }: WelcomeScreenPro
     setError(null)
     setPicked(null)
   }
+
+  const putBack = () => { setPicked(null); setError(null) }
+  useEffect(() => {
+    if (!picked) return
+    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape' && !event.defaultPrevented && !document.querySelector('[role="dialog"], [role="menu"]')) putBack() }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [picked])
 
   /** Use an image as the book's cover (a picker when no image is given), or go back to its own. */
   const changeCover = async (path: string, action: { imagePath?: string } | 'reset') => {
@@ -142,7 +153,7 @@ export function WelcomeScreen({ onOpenFile, onDocumentOpened }: WelcomeScreenPro
     } finally { setOpening(null) }
   }
 
-  return <main className="home-workspace">
+  return <div className="library"><main className="home-workspace">
     <header className="home-heading">
       <h1>서가 <small>{needle ? `${recentFiles.length}권 중 ${shown.length}권` : `${recentFiles.length}권`}</small></h1>
       <div className="recent-tools">
@@ -153,14 +164,18 @@ export function WelcomeScreen({ onOpenFile, onDocumentOpened }: WelcomeScreenPro
         <Button onClick={onOpenFile}><FolderOpen data-icon="inline-start" />문서 열기<kbd>⌘O</kbd></Button>
       </div>
     </header>
-    {error && !pickedBook && <Alert variant="destructive" className="home-alert"><AlertDescription>{error}</AlertDescription></Alert>}
-    {shown.length ? <Bookshelf books={shown} coversLabel={needle ? '찾은 책' : '최근 읽은 책'} onPick={(book, from) => { setError(null); setPicked({ path: book.path, from }) }} onDropCover={dropCover} />
+    {error && !panelBook && <Alert variant="destructive" className="home-alert"><AlertDescription>{error}</AlertDescription></Alert>}
+    {shown.length ? <Bookshelf books={shown} takenOut={pickedBook ? pickedBook.path : null} onPutBack={putBack} coversLabel={needle ? '찾은 책' : '최근 읽은 책'} onPick={(book, from) => { setError(null); setPicked({ path: book.path, from }) }} onDropCover={dropCover} />
       : <Empty><EmptyHeader><EmptyMedia variant="icon"><BookOpen /></EmptyMedia><EmptyTitle>{query ? '검색 결과가 없습니다' : '첫 문서를 열어보세요'}</EmptyTitle><EmptyDescription>{query ? '다른 제목이나 저자로 검색해 주세요.' : 'Markdown, Quarto, EPUB, PDF를 한곳에서 읽고 질문하세요.'}</EmptyDescription></EmptyHeader>{!query && <Button variant="outline" onClick={onOpenFile}>문서 선택</Button>}</Empty>}
     <button className="home-dropzone" onClick={onOpenFile}><span><Upload /></span><div><strong>새 책을 이곳에 놓으세요</strong><small>.md · .qmd · .epub · .pdf · .txt</small></div><kbd>⌘O</kbd></button>
-    {picked && pickedBook && <BookDetail key={picked.path} book={pickedBook} from={picked.from} error={error}
-      busy={opening === picked.path ? 'opening' : coverBusy === picked.path ? 'cover' : null}
-      onRead={(mode, cover) => void openRecent(picked.path, mode, cover)}
-      onChangeCover={() => void changeCover(picked.path, {})} onResetCover={() => void changeCover(picked.path, 'reset')}
-      onRemove={() => void removeRecent([picked.path])} readPdfText={readPdfOpening} onClose={() => { setPicked(null); setError(null) }} />}
   </main>
+    {panelBook && <aside className="book-panel" aria-label="책 정보" style={{ width: panelWidth, maxWidth: 'min(46vw, calc(100vw - 360px))' }}>
+      <div className="book-panel-resize" role="separator" aria-label="책 정보 너비" aria-orientation="vertical" onMouseDown={onResizePanel} />
+      <BookDetail key={panelBook.path} book={panelBook} from={pickedBook ? picked.from : null} error={error}
+        busy={opening === panelBook.path ? 'opening' : coverBusy === panelBook.path ? 'cover' : null}
+        onRead={(mode, cover) => void openRecent(panelBook.path, mode, cover)}
+        onChangeCover={() => void changeCover(panelBook.path, {})} onResetCover={() => void changeCover(panelBook.path, 'reset')}
+        onRemove={() => void removeRecent([panelBook.path])} readPdfText={readPdfOpening} onPutBack={pickedBook ? putBack : null} />
+    </aside>}
+  </div>
 }

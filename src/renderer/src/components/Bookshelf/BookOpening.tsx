@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react'
+import { createPortal } from 'react-dom'
 import { useBookOpening } from '../../store/useBookOpening'
 import { CoverFace } from './BookFaces'
 
@@ -8,6 +9,7 @@ const LONGEST_WAIT_MS = 20_000
 /** The chosen book's cover grows to the size of the 3D book, waits for it, and then swings open. */
 export function BookOpening() {
   const { opening, end } = useBookOpening()
+  const areaRef = useRef<HTMLSpanElement>(null)
   const rootRef = useRef<HTMLDivElement>(null)
   const coverRef = useRef<HTMLDivElement>(null)
 
@@ -17,7 +19,9 @@ export function BookOpening() {
     if (!opening || !root || !cover) return
     const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches
     const { from } = opening
-    const area = root.getBoundingClientRect()
+    // The cover sets out from the sidebar, outside the reader, so it is drawn over the whole window.
+    const area = areaRef.current!.parentElement!.getBoundingClientRect()
+    Object.assign(root.style, { left: `${area.left}px`, top: `${area.top}px`, width: `${area.width}px`, height: `${area.height}px` })
     const height = Math.min(area.height * 0.8, area.width * 0.42 / (from.width / from.height))
     const width = height * from.width / from.height
     Object.assign(cover.style, { width: `${width}px`, height: `${height}px`, left: `${(area.width - width) / 2}px`, top: `${(area.height - height) / 2}px` })
@@ -52,7 +56,7 @@ export function BookOpening() {
   }, [opening, end])
 
   if (!opening) return null
-  return <div ref={rootRef} className="book-opening" aria-hidden="true">
+  return <><span ref={areaRef} hidden />{createPortal(<div ref={rootRef} className="book-opening" aria-hidden="true">
     <div ref={coverRef} className="book-opening-cover book-cover"><CoverFace book={opening.book} /></div>
-  </div>
+  </div>, document.body)}</>
 }

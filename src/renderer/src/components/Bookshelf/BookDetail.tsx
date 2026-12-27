@@ -2,7 +2,6 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from
 import { CloudOff, FileQuestion, ImagePlus, MoreHorizontal, RotateCcw, Sparkles, SquareStack, Trash2 } from 'lucide-react'
 import type { RecentDetails } from '../../../../preload'
 import { Button } from '../ui/button'
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from '../ui/dialog'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '../ui/dropdown-menu'
 import { folder, format, type LibraryBook } from './book'
 import { CoverFace, SpineFace } from './BookFaces'
@@ -21,19 +20,19 @@ interface BookDetailProps {
   onRemove: () => void
   /** The text the AI introduction is written from, for formats only the window can read. */
   readPdfText: (path: string) => Promise<string>
-  onClose: () => void
+  /** Null while the book is only shown, still in its place on the shelf. */
+  onPutBack: (() => void) | null
 }
 
-const COVER_HEIGHT = 318
+const COVER_HEIGHT = 270
 const REST = 'rotateY(24deg)'
 const lastRead = (time: number) => new Date(time).toLocaleDateString('ko-KR', { year: 'numeric', month: 'long', day: 'numeric' })
 const errorText = (cause: unknown) => (cause instanceof Error ? cause.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : '') || '소개를 쓰지 못했습니다.'
 
-export function BookDetail({ book, from, busy, error, onRead, onChangeCover, onResetCover, onRemove, readPdfText, onClose }: BookDetailProps) {
+export function BookDetail({ book, from, busy, error, onRead, onChangeCover, onResetCover, onRemove, readPdfText, onPutBack }: BookDetailProps) {
   const placeRef = useRef<HTMLDivElement>(null)
   const bodyRef = useRef<HTMLDivElement>(null)
   const coverRef = useRef<HTMLDivElement>(null)
-  const readRef = useRef<HTMLButtonElement>(null)
   const [details, setDetails] = useState<RecentDetails | null>(null)
   const [intro, setIntro] = useState<{ state: 'idle' | 'writing' } | { state: 'failed'; message: string }>({ state: 'idle' })
   const { path, status } = book
@@ -65,7 +64,13 @@ export function BookDetail({ book, from, busy, error, onRead, onChangeCover, onR
       place.animate([{ transform: `translate(${x}px, ${y}px) rotate(${standing ? 0 : -90}deg) scale(${scale})` }, { transform: 'none' }], timing),
       body.animate([{ transform: `rotateY(${from.pose === 'cover' ? 0 : 88}deg)` }, { transform: REST }], timing)
     ]
-    return () => moves.forEach(move => move.cancel())
+    // On its way the book is outside the sidebar, which would cut it off.
+    const panel = place.closest<HTMLElement>('.book-detail')!
+    panel.scrollTop = 0
+    panel.style.overflow = 'visible'
+    const settle = () => { panel.style.overflow = '' }
+    moves[0].onfinish = settle
+    return () => { settle(); moves.forEach(move => move.cancel()) }
   }, [from, path])
 
   const writeIntro = async () => {
@@ -80,35 +85,24 @@ export function BookDetail({ book, from, busy, error, onRead, onChangeCover, onR
   const started = Boolean(details && (details.lastReadAt || details.progress))
   const facts = [format(path), details?.pages ? (/\.pdf$/i.test(path) ? `${details.pages}쪽` : `약 ${details.pages.toLocaleString()}쪽`) : null, folder(path)].filter(Boolean)
   const about = details?.description ?? details?.intro ?? null
-  const coverWidth = Math.round(COVER_HEIGHT * book.size.coverWidth / book.size.height)
+  const coverWidth = Math.round(COVER_HEIGHT * book.size.coverWidth / book.size.coverHeight)
   const spineScale = COVER_HEIGHT / book.size.height
   const place = details?.page && details.pages ? `${details.pages}쪽 중 ${details.page}쪽` : details?.progress != null ? `${Math.round(details.progress * 100)}% 읽음` : null
 
-  return <Dialog open onOpenChange={open => { if (!open) onClose() }}>
-    <DialogContent className="book-detail" onOpenAutoFocus={event => { event.preventDefault(); readRef.current?.focus({ preventScroll: true }) }}>
-      <div ref={placeRef} className="detail-book" style={{ width: coverWidth, height: COVER_HEIGHT, '--book-depth': `${book.size.thickness * spineScale}px` } as CSSProperties}>
+  return <div className="book-detail">
+      <div className="detail-stand" style={{ '--book-depth': `${book.size.thickness * spineScale}px` } as CSSProperties}><div ref={placeRef} className="detail-book" style={{ width: coverWidth, height: COVER_HEIGHT }}>
         <div ref={bodyRef} className="detail-book-body" style={{ transform: REST }}>
           <div className="detail-book-back" />
           <div className="detail-book-spine"><div style={{ zoom: spineScale }}><SpineFace book={book} /></div></div>
           <div className="detail-book-pages" />
           <div ref={coverRef} className="detail-book-cover book-cover" data-status={status}><CoverFace book={book} /></div>
         </div>
-      </div>
+      </div></div>
+      <div className="detail-ledge" />
       <div className="detail-text">
-        <DialogTitle className="detail-title">{book.title}</DialogTitle>
+        <h2 className="detail-title">{book.title}</h2>
         {book.author && <p className="detail-author">{book.author}</p>}
         <p className="detail-facts">{facts.join(' · ')}</p>
-        <DialogDescription asChild><div className="detail-about">
-          {status === 'missing' ? <p className="detail-status"><FileQuestion />파일을 찾을 수 없습니다. 옮겼거나 지운 파일입니다.<small>{path}</small></p>
-            : status === 'offline' ? <p className="detail-status"><CloudOff />파일이 있는 디스크가 연결되어 있지 않습니다.<small>{path}</small></p>
-              : !details ? <p className="detail-loading">책을 살펴보는 중…</p>
-                : about ? <>{!details.description && <h3><Sparkles />AI 소개</h3>}{about.split('\n').map((line, index) => <p key={index}>{line}</p>)}</>
-                  : <>
-                    {details.excerpt ? <><h3>책의 첫머리</h3>{details.excerpt.split('\n').map((line, index) => <p key={index}>{line}</p>)}</> : <p className="detail-loading">이 파일에는 책 소개가 들어 있지 않습니다.</p>}
-                    <Button variant="outline" size="sm" className="detail-intro" disabled={intro.state === 'writing'} onClick={() => void writeIntro()}><Sparkles data-icon="inline-start" />{intro.state === 'writing' ? '소개를 쓰는 중…' : 'AI로 책 소개 쓰기'}</Button>
-                    {intro.state === 'failed' && <p role="alert" className="detail-error">{intro.message}</p>}
-                  </>}
-        </div></DialogDescription>
         {error && <p role="alert" className="detail-error">{error}</p>}
         <div className="detail-foot">
           {place && <div className="detail-progress">
@@ -118,7 +112,7 @@ export function BookDetail({ book, from, busy, error, onRead, onChangeCover, onR
           <div className="detail-actions">
             {status === 'missing'
               ? <Button variant="outline" className="detail-read" onClick={onRemove}><Trash2 data-icon="inline-start" />서가에서 빼기</Button>
-              : <Button ref={readRef} className="detail-read" disabled={Boolean(busy)} onClick={() => onRead('3d', coverRef.current?.getBoundingClientRect() ?? null)}>{busy === 'opening' ? '여는 중…' : started ? '이어 읽기' : '읽기'}</Button>}
+              : <Button className="detail-read" disabled={Boolean(busy)} onClick={() => onRead('3d', coverRef.current?.getBoundingClientRect() ?? null)}>{busy === 'opening' ? '여는 중…' : started ? '이어 읽기' : '읽기'}</Button>}
             {status !== 'missing' && <DropdownMenu>
               <DropdownMenuTrigger asChild><Button variant="secondary" size="icon-lg" aria-label="다른 작업" disabled={Boolean(busy)}><MoreHorizontal /></Button></DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-48">
@@ -130,7 +124,18 @@ export function BookDetail({ book, from, busy, error, onRead, onChangeCover, onR
             </DropdownMenu>}
           </div>
         </div>
+        <div className="detail-about">
+          {status === 'missing' ? <p className="detail-status"><FileQuestion />파일을 찾을 수 없습니다. 옮겼거나 지운 파일입니다.<small>{path}</small></p>
+            : status === 'offline' ? <p className="detail-status"><CloudOff />파일이 있는 디스크가 연결되어 있지 않습니다.<small>{path}</small></p>
+              : !details ? <p className="detail-loading">책을 살펴보는 중…</p>
+                : about ? <>{!details.description && <h3><Sparkles />AI 소개</h3>}{about.split('\n').map((line, index) => <p key={index}>{line}</p>)}</>
+                  : <>
+                    {details.excerpt ? <><h3>책의 첫머리</h3>{details.excerpt.split('\n').map((line, index) => <p key={index}>{line}</p>)}</> : <p className="detail-loading">이 파일에는 책 소개가 들어 있지 않습니다.</p>}
+                    <Button variant="outline" size="sm" className="detail-intro" disabled={intro.state === 'writing'} onClick={() => void writeIntro()}><Sparkles data-icon="inline-start" />{intro.state === 'writing' ? '소개를 쓰는 중…' : 'AI로 책 소개 쓰기'}</Button>
+                    {intro.state === 'failed' && <p role="alert" className="detail-error">{intro.message}</p>}
+                  </>}
+        </div>
+        {onPutBack && <button className="detail-back" onClick={onPutBack}>제자리에 꽂기</button>}
       </div>
-    </DialogContent>
-  </Dialog>
+  </div>
 }
