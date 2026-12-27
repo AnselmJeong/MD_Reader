@@ -4,8 +4,8 @@ import { useUIStore } from '../store/useUIStore'
 import { useDocumentStore } from '../store/useDocumentStore'
 import { Button } from './ui/button'
 
-interface ToolbarProps { onOpenFile: () => void; onSaveFile: () => void; canSave: boolean; isDirty: boolean }
-export function Toolbar({ onOpenFile, onSaveFile, canSave, isDirty }: ToolbarProps) {
+interface ToolbarProps { onOpenFile: () => void; onSaveFile: () => void; canSave: boolean; isDirty: boolean; showChatToggle: boolean }
+export function Toolbar({ onOpenFile, onSaveFile, canSave, isDirty, showChatToggle }: ToolbarProps) {
   const { toggleSearch, toggleChat, showChat, toggleSettings } = useUIStore()
   const { activeTab, fileName, isDirty: documentIsDirty } = useDocumentStore()
   return <header className="app-toolbar titlebar-drag">
@@ -17,7 +17,7 @@ export function Toolbar({ onOpenFile, onSaveFile, canSave, isDirty }: ToolbarPro
       {activeTab?.kind === 'markdown' && <BibliographyControl key={activeTab.id} tab={activeTab} />}
       <Button variant="ghost" size="icon-sm" onClick={toggleSearch} title="Search (⌘F)" aria-label="문서 검색"><Search /></Button>
       <span className="toolbar-divider" />
-      <Button variant={showChat ? 'default' : 'outline'} size="sm" onClick={toggleChat} title="Toggle Chat (⌘/)" aria-pressed={showChat}><Sparkles data-icon="inline-start" /><span>Ask AI</span></Button>
+      {showChatToggle && <Button variant={showChat ? 'default' : 'outline'} size="sm" onClick={toggleChat} title="Toggle Chat (⌘/)" aria-pressed={showChat}><Sparkles data-icon="inline-start" /><span>Ask AI</span></Button>}
       <Button variant="ghost" size="icon-sm" onClick={toggleSettings} title="Settings" aria-label="설정"><Settings2 /></Button>
     </div>
   </header>

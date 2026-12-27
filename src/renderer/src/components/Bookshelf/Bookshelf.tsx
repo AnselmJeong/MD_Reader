@@ -9,15 +9,18 @@ export interface PickedFrom { rect: DOMRect; pose: BookPose | 'stack' }
 
 interface BookshelfProps {
   books: LibraryBook[]
+  /** The book that has been taken off the shelf: its place stays empty. */
+  takenOut: string | null
   /** The plate under the books that face the reader. */
   coversLabel: string
   onPick: (book: LibraryBook, from: PickedFrom) => void
+  onPutBack: () => void
   onDropCover: (path: string, event: DragEvent) => void
 }
 
 const isImageDrag = (event: DragEvent) => Array.from(event.dataTransfer.items).some(item => item.kind === 'file' && item.type.startsWith('image/'))
 
-export function Bookshelf({ books, coversLabel, onPick, onDropCover }: BookshelfProps) {
+export function Bookshelf({ books, takenOut, coversLabel, onPick, onPutBack, onDropCover }: BookshelfProps) {
   const measureRef = useRef<HTMLDivElement>(null)
   const [width, setWidth] = useState(0)
   const [dropTarget, setDropTarget] = useState<string | null>(null)
@@ -38,17 +41,18 @@ export function Bookshelf({ books, coversLabel, onPick, onDropCover }: Bookshelf
   const card = (id: string, pose: BookPose | 'stack') => {
     const book = byPath.get(id)
     if (!book) return null
-    const { height, thickness, coverWidth } = book.size
+    const { height, thickness, coverWidth, coverHeight } = book.size
+    const out = id === takenOut
     const editable = book.status === 'ok'
     const flag: ReactNode = dropTarget === id ? <ImagePlus /> : book.status === 'missing' ? <FileQuestion /> : book.status === 'offline' ? <CloudOff /> : null
-    const box = pose === 'cover' ? { width: coverWidth, height } : pose === 'stack' ? { width: height, height: thickness } : { width: thickness, height }
-    return <div key={id} className="book-card" data-pose={pose} data-status={book.status} data-path={id} data-cover-drop={editable ? '' : undefined} data-drop-target={dropTarget === id ? '' : undefined}
+    const box = pose === 'cover' ? { width: coverWidth, height: coverHeight } : pose === 'stack' ? { width: height, height: thickness } : { width: thickness, height }
+    return <div key={id} className="book-card" data-pose={pose} data-status={book.status} data-path={id} data-out={out ? '' : undefined} data-cover-drop={editable ? '' : undefined} data-drop-target={dropTarget === id ? '' : undefined}
       style={{ ...box, ...(pose === 'lean' ? { marginLeft: Math.ceil(height * Math.sin(LEAN_DEGREES * Math.PI / 180)), rotate: `${-LEAN_DEGREES}deg` } : {}) }}
       onDragOver={editable ? event => { if (isImageDrag(event)) { event.preventDefault(); event.dataTransfer.dropEffect = 'copy'; setDropTarget(id) } } : undefined}
       onDragLeave={editable ? event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropTarget(current => current === id ? null : current) } : undefined}
       onDrop={editable ? event => { setDropTarget(null); onDropCover(id, event) } : undefined}>
-      <button className="book-open" title={book.author ? `${book.title}\n${book.author}` : book.title} aria-label={book.author ? `${book.title}, ${book.author}` : book.title}
-        onClick={event => onPick(book, { rect: event.currentTarget.getBoundingClientRect(), pose })}>
+      <button className="book-open" title={out ? '제자리에 꽂기' : book.author ? `${book.title}\n${book.author}` : book.title} aria-pressed={out} aria-label={book.author ? `${book.title}, ${book.author}` : book.title}
+        onClick={event => out ? event.detail < 2 && onPutBack() : onPick(book, { rect: event.currentTarget.getBoundingClientRect(), pose })}>
         {pose === 'cover' ? <span className="book-cover"><CoverFace book={book} /></span> : <SpineFace book={book} flat={pose === 'stack'} />}
         {flag && <span className="book-flag">{flag}</span>}
       </button>

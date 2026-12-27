@@ -2,7 +2,7 @@
 // node tests/build-smoke.mjs tests/bookshelf.smoke.ts .tmp/bookshelf.cjs
 // node_modules/.bin/electron .tmp/bookshelf.cjs
 // The home screen is a bookcase: recent books show their covers, the rest their spines. A chosen
-// book is shown with its introduction first, and reading it opens the 3D view. Pictures in .tmp/.
+// book is shown in the sidebar with its introduction first, and reading it opens the 3D view. Pictures in .tmp/.
 import { app, BrowserWindow } from 'electron'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -44,7 +44,7 @@ app.whenReady().then(async () => {
   const pause = (ms: number) => new Promise(r => setTimeout(r, ms))
   const wait = async (code: string, label: string, tries = 300) => { for (let i = 0; i < tries; i++) { if (await run(code)) return; await pause(50) } throw new Error('Timed out: ' + label) }
   const card = (file: string) => `document.querySelector('.book-card[data-path=${JSON.stringify(file)}]')`
-  const pick = async (file: string) => { await run(`${card(file)}.querySelector('.book-open').click()`); await wait(`!!document.querySelector('.book-detail')`, 'the book is shown') }
+  const pick = async (file: string) => { await run(`${card(file)}.querySelector('.book-open').click()`); await wait(`${card(file)}.dataset.out === ''`, 'the book is taken out') }
   const read = () => run(`document.querySelector('.detail-read').click()`)
   const shot = async (name: string) => fs.writeFileSync(path.resolve(`.tmp/bookshelf-${name}.png`), (await win.webContents.capturePage()).toPNG())
   const menu = async (label: string) => {
@@ -55,17 +55,21 @@ app.whenReady().then(async () => {
   fs.mkdirSync('.tmp', { recursive: true })
   try {
     await win.loadFile(path.resolve('out/renderer/index.html')).catch(() => undefined)
-    await run(`localStorage.setItem('md-reader-layout', JSON.stringify({ state: { showChat: false }, version: 1 })); location.reload()`).catch(() => undefined)
+    await run(`localStorage.setItem('md-reader-layout', JSON.stringify({ state: { showChat: true }, version: 1 })); location.reload()`).catch(() => undefined)
     await wait(`document.querySelectorAll('.book-card').length === ${files.length}`, 'all books')
     await wait(`(() => { const spine = ${card(books[17])}?.querySelector('.spine-face'); return !!spine && (getComputedStyle(spine).getPropertyValue('--spine-bg').match(/\\d+/g) ?? []).every((v, i) => Math.abs(v - [88, 60, 150][i]) < 8) })()`, 'the last spine takes its cover\'s colour')
     await wait(`!!${card(pdf)}.querySelector('img')`, 'the PDF has a cover')
 
     // Recent books face the reader; the rest are spines that hold their titles.
-    assert.deepEqual(await run(`[...document.querySelectorAll('.shelf:first-of-type .book-card')].map(c => c.dataset.path)`), files.slice(0, 6))
+    assert.deepEqual(await run(`[...document.querySelectorAll('.shelf:first-of-type .book-card')].map(c => c.dataset.path)`), files.slice(0, 5))
     assert.ok(await run(`[...document.querySelectorAll('.shelf:not(:first-of-type) .book-card')].every(c => c.querySelector('.spine-face'))`))
     assert.ok(await run(`(${card(books[6])}.offsetWidth) > (${card(books[8])}.offsetWidth)`), 'a longer book is thicker')
     assert.deepEqual(await run(`[...document.querySelectorAll('.spine-title')].filter(t => t.scrollHeight > t.clientHeight + 2 || t.scrollWidth > t.clientWidth + 2).map(t => t.textContent)`), [], 'every title fits its spine')
     await wait(`${card(gone)}.dataset.status === 'missing'`, 'the lost book is marked')
+    // The sidebar belongs to the books: it shows the one read last, and the assistant is away.
+    assert.equal(await run(`document.querySelector('.detail-title').textContent`), await run(`${card(pdf)}.querySelector('.book-open').title.split('\\n')[0]`))
+    assert.ok(await run(`!document.querySelector('[data-out]') && document.querySelector('textarea').offsetParent === null && !document.querySelector('[title^="Toggle Chat"]')`), 'no assistant on the shelf')
+    assert.ok(await run(`[...document.querySelectorAll('.shelf-books .spine-title')].every(t => parseFloat(getComputedStyle(t).fontSize) >= 12)`))
     await pause(400); await shot('home')
 
     // A book under the pointer moves out of its row and its neighbour a little; both go back.
@@ -86,8 +90,14 @@ app.whenReady().then(async () => {
     await pause(700); await shot('detail')
     assert.equal(await run(`document.querySelector('.detail-read').textContent`), '읽기')
     assert.ok(await run(`!!document.querySelector('.home-workspace')`), 'choosing a book does not open it')
-    await run(`document.querySelector('.book-detail [data-slot="dialog-close"]').click()`)
-    await wait(`!document.querySelector('.book-detail')`, 'closed')
+    assert.ok(await run(`!document.querySelector('[role=dialog]')`), 'no dialog')
+    await run(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))`)
+    await wait(`!document.querySelector('[data-out]')`, 'put back')
+    // Another book can be picked while one is out, and its empty place takes it back.
+    await pick(books[1]); await pick(books[8])
+    assert.equal(await run(`document.querySelectorAll('[data-out]').length`), 1)
+    await run(`${card(books[8])}.querySelector('.book-open').click()`)
+    await wait(`!document.querySelector('[data-out]')`, 'put back by its place')
 
     // One without: how it begins, then an introduction by the AI, which is kept.
     await pick(books[10])
@@ -103,7 +113,7 @@ app.whenReady().then(async () => {
     await pause(500); await shot('opening')
     await wait(`document.querySelector('[data-book-status]')?.dataset.bookStatus === 'ready'`, '3D book')
     await wait(`!document.querySelector('.book-opening')`, 'the cover is gone')
-    assert.ok(await run(`!document.querySelector('.home-workspace')`))
+    assert.ok(await run(`!document.querySelector('.home-workspace') && document.querySelector('textarea').offsetParent !== null`), 'the assistant is back with an open book')
     await shot('reading')
     await run(`document.querySelector('[role=dialog] [data-slot="dialog-close"]')?.click()`)
 

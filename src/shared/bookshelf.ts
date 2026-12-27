@@ -4,15 +4,17 @@
  */
 
 export type SpineStyle = 'plain' | 'label' | 'band' | 'classic'
-export interface SpineColors { background: string; foreground: string; accent: string; onAccent: string }
-export interface BookSize { thickness: number; height: number; coverWidth: number }
+export interface SpineColors { background: string; foreground: string; accent: string; onAccent: string; /** Small print on the background: the accent where it can be read, or else the foreground. */ detail: string }
+/** A book facing the reader (`coverWidth` × `coverHeight`) is drawn a little smaller than its spine, which needs the room for its title. */
+export interface BookSize { thickness: number; height: number; coverWidth: number; coverHeight: number }
 export type BookPose = 'cover' | 'upright' | 'lean'
 
 /** The tallest book on a shelf, in CSS pixels. */
-export const MAX_BOOK_HEIGHT = 216
+export const MAX_BOOK_HEIGHT = 288
+const COVER_SCALE = 0.8
 const COVER_GAP = 26
 const STACK_GAP = 26
-const DECOR_WIDTH = 120
+const DECOR_WIDTH = 146
 /** A leaning book: how far it tilts, and the room its tilted top needs. */
 export const LEAN_DEGREES = 7
 const leanRoom = (height: number) => Math.ceil(height * Math.sin(LEAN_DEGREES * Math.PI / 180))
@@ -39,11 +41,13 @@ export function estimatePages(text: string): number {
 
 /** `aspect` is the cover's width over its height. Thickness follows the page count, a little exaggerated so that titles fit. */
 export function bookSize(id: string, pages: number | null | undefined, aspect: number | null | undefined): BookSize {
-  const height = MAX_BOOK_HEIGHT - (bookHash(id) % 9) * 4
+  const height = MAX_BOOK_HEIGHT - (bookHash(id) % 9) * 5
+  const coverHeight = Math.round(height * COVER_SCALE)
   return {
     height,
-    thickness: Math.round(pages ? clamp(22 + pages * 0.055, 28, 62) : 35),
-    coverWidth: Math.round(height * clamp(aspect || 2 / 3, 0.58, 0.8))
+    thickness: Math.round(pages ? clamp(44 + pages * 0.085, 51, 98) : 56),
+    coverHeight,
+    coverWidth: Math.round(coverHeight * clamp(aspect || 2 / 3, 0.58, 0.8))
   }
 }
 
@@ -60,21 +64,28 @@ export function spineTitle(title: string): string {
   return (short.length >= 2 ? short : clean).replace(/\s+(한국어|한글)\s*(해설|해석|요약)*\s*(축약|번역|교정).*$/, '').trim() || clean
 }
 
+/** Roughly how long a title is, in units of its font size. */
+const emsOf = (text: string) => [...text].reduce((sum, char) => sum + (/\s/.test(char) ? 0.3 : char > '\u024f' ? 0.98 : /[A-ZMWmw]/.test(char) ? 0.8 : 0.58), 0)
+
+/** The longer line when a title is broken between words where the two lines come out most even. */
+function longerLine(title: string): number {
+  const words = title.split(/\s+/)
+  return Math.min(...words.map((_, i) => Math.max(emsOf(words.slice(0, i).join(' ')), emsOf(words.slice(i).join(' ')))))
+}
+
 export interface SpineText { fontSize: number; lines: 1 | 2; upright: boolean }
 
 /** Fits a title along `length` pixels of a spine `thickness` wide. Thin books and long titles are set sideways. */
 export function fitSpineText(title: string, thickness: number, length: number): SpineText {
   const dense = title.match(HANGUL_OR_CJK)?.length ?? 0
-  const sideways = Math.max(1, dense * 0.96 + (title.length - dense) * 0.68)
-  if (dense > 0 && dense >= title.replace(/\s/g, '').length * 0.7 && thickness >= 30) {
-    const fontSize = Math.min(thickness * 0.5, length / (dense * 1.08 + (title.length - dense) * 0.4), 19)
-    if (fontSize >= 13) return { fontSize: Math.floor(fontSize * 2) / 2, lines: 1, upright: true }
+  if (dense > 0 && dense >= title.replace(/\s/g, '').length * 0.7 && thickness >= 44) {
+    const fontSize = Math.min(thickness * 0.5, length / (dense * 1.08 + (title.length - dense) * 0.4), 28)
+    if (fontSize >= 18) return { fontSize: Math.floor(fontSize * 2) / 2, lines: 1, upright: true }
   }
-  const one = Math.min(thickness * 0.52, length / sideways, 19)
-  // Two lines never split evenly, so leave some slack.
-  const two = Math.min(thickness * 0.36, length / (sideways * 0.62), 17)
-  const lines = one >= 12 || one >= two ? 1 : 2
-  return { fontSize: Math.max(9.5, Math.floor((lines === 1 ? one : two) * 2) / 2), lines, upright: false }
+  const one = Math.min(thickness * 0.52, length / emsOf(title), 28)
+  const two = Math.min(thickness * 0.4, length / longerLine(title), 26)
+  const lines = one >= 19 || one >= two ? 1 : 2
+  return { fontSize: Math.max(12, Math.floor((lines === 1 ? one : two) * 2) / 2), lines, upright: false }
 }
 
 // ─── Colours ───
@@ -103,9 +114,9 @@ export function colorsFromPixels(pixels: ArrayLike<number>): SpineColors {
     buckets.set(key, bucket)
   }
   const colors = [...buckets.values()].map(({ count, sum }) => ({ count, color: sum.map(value => value / count) as Rgb }))
-  if (!colors.length) return { background: css(INK), foreground: css(CREAM), accent: css(CREAM), onAccent: css(INK) }
+  if (!colors.length) return { background: css(INK), foreground: css(CREAM), accent: css(CREAM), onAccent: css(INK), detail: css(CREAM) }
   // A coloured area says more about a cover than an equally large grey, white or black one.
-  const background = colors.reduce((best, item) => item.count * (0.6 + saturation(item.color)) > best.count * (0.6 + saturation(best.color)) ? item : best).color
+  let background = colors.reduce((best, item) => item.count * (0.6 + saturation(item.color)) > best.count * (0.6 + saturation(best.color)) ? item : best).color
   const minimum = pixels.length / 4 * 0.006
   let accent: Rgb | null = null
   let bestScore = 0
@@ -115,13 +126,15 @@ export function colorsFromPixels(pixels: ArrayLike<number>): SpineColors {
     if (score > bestScore) { bestScore = score; accent = color }
   }
   const foreground = readableOn(background)
+  // Neither light nor dark lettering reads well on a middling colour: deepen or lighten it a little.
+  for (let i = 0; i < 12 && contrast(foreground, background) < 5.2; i++) background = background.map(value => foreground === CREAM ? value * 0.94 : value + (255 - value) * 0.06) as Rgb
   accent ??= foreground
-  return { background: css(background), foreground: css(foreground), accent: css(accent), onAccent: css(readableOn(accent)) }
+  return { background: css(background), foreground: css(foreground), accent: css(accent), onAccent: css(readableOn(accent)), detail: css(contrast(accent, background) >= 4.5 ? accent : foreground) }
 }
 
 /** Cloth colours for a book without a cover; `hue` is the one its drawn-up cover uses. */
 export function colorsFromHue(hue: number): SpineColors {
-  return { background: `oklch(0.42 0.06 ${hue})`, foreground: 'oklch(0.95 0.02 90)', accent: 'oklch(0.8 0.09 85)', onAccent: 'oklch(0.25 0.03 60)' }
+  return { background: `oklch(0.42 0.06 ${hue})`, foreground: 'oklch(0.95 0.02 90)', accent: 'oklch(0.8 0.09 85)', onAccent: 'oklch(0.25 0.03 60)', detail: 'oklch(0.85 0.08 85)' }
 }
 
 // ─── Layout ───
@@ -153,7 +166,7 @@ export function layoutShelves(books: ShelfBook[], width: number, maxCovers = 6):
   for (let row = 0; rest.length; row++) {
     const items: ShelfItem[] = []
     // A pile, for shelves with enough books and room to stand most of them.
-    const wanted = rest.length >= 8 && width >= 560 ? 3 + row % 2 : 0
+    const wanted = rest.length >= 8 && width >= 640 ? 3 + row % 2 : 0
     const lying = wanted ? Math.max(...rest.map(book => book.height)) + STACK_GAP : 0
     let space = width - lying
     let standing = 0

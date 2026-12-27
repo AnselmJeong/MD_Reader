@@ -45,6 +45,7 @@ export default function App() {
 
   const { fontSize, aiSidebarFontSize, lineHeight, contentWidth, readerFontFamily, setTheme, setFontSize, setAiSidebarFontSize, setLineHeight, setContentWidth, setReaderFontFamily, cycleTheme } = useSettingsStore()
   const { showChat, showSettings, showSearch, toggleChat, toggleSettings, toggleToC, setShowSearch, chatWidth, setChatWidth } = useUIStore()
+  const atHome = showHome || !activeTab
   const chatContextMeta = useMemo(() => getChatContextMeta(activeTab), [
     activeTab?.kind,
     activeTab?.filePath,
@@ -297,7 +298,7 @@ export default function App() {
       const mod = e.metaKey || e.ctrlKey
       if (mod && e.key === 'o') { e.preventDefault(); handleOpenFile() }
       if (mod && e.key === 's') { e.preventDefault(); handleSaveFile() }
-      if (mod && e.key === '/') { e.preventDefault(); toggleChat() }
+      if (mod && e.key === '/') { e.preventDefault(); if (!atHome) toggleChat() }
       if (mod && e.shiftKey && e.key === 'T') { e.preventDefault(); toggleToC() }
       if (mod && e.key === 'f') { e.preventDefault(); setShowSearch(true) }
       if (mod && e.shiftKey && e.key === 'D') { e.preventDefault(); cycleTheme() }
@@ -307,7 +308,7 @@ export default function App() {
     }
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [showSettings, handleOpenFile, handleSaveFile, toggleChat, toggleToC, setShowSearch, cycleTheme, fontSize, setFontSize, kind])
+  }, [showSettings, handleOpenFile, handleSaveFile, toggleChat, toggleToC, setShowSearch, cycleTheme, fontSize, setFontSize, kind, atHome])
 
   return (
     <div className="relative h-screen w-screen overflow-hidden bg-surface text-on-surface selection:bg-accent/20">
@@ -318,13 +319,14 @@ export default function App() {
           onSaveFile={handleSaveFile}
           canSave={Boolean(filePath && content !== null && kind !== 'pdf')}
           isDirty={isDirty}
+          showChatToggle={!atHome}
         />
       </div>
 
       {/* Main Content Area (Absolute Middle) */}
       <div className="absolute bottom-6 left-0 right-0 top-[52px] flex overflow-hidden">
         
-        <NavigationRail home={showHome || !activeTab} hasDocument={Boolean(activeTab)} onHome={() => { setShowSearch(false); setShowHome(true) }} onReader={() => setShowHome(false)} onOpen={handleOpenFile} />
+        <NavigationRail home={atHome} hasDocument={Boolean(activeTab)} onHome={() => { setShowSearch(false); setShowHome(true) }} onReader={() => setShowHome(false)} onOpen={handleOpenFile} />
         {/* Document Reader */}
         <div className="flex h-full min-w-0 flex-1 flex-col">
           {activeTab && <DocumentTabs onSelect={() => setShowHome(false)} />}
@@ -340,16 +342,16 @@ export default function App() {
                 '--reader-font-family': toReaderFontStack(readerFontFamily)
               } as React.CSSProperties}
             >
-              {activeTab && <div className="reader-layer absolute inset-0" data-hidden={showHome ? 'true' : undefined} aria-hidden={showHome} inert={showHome}><DocumentReader /></div>}
-              {(showHome || !activeTab) && <WelcomeScreen onOpenFile={handleOpenFile} onDocumentOpened={() => setShowHome(false)} />}
+              {activeTab && <div className="reader-layer absolute inset-0" data-hidden={showHome ? 'true' : undefined} aria-hidden={showHome} inert={showHome} /* As wide as beside the assistant, so the hidden page does not reflow and lose its place. */ style={showHome && showChat ? { right: chatWidth } : undefined}><DocumentReader /></div>}
+              {(showHome || !activeTab) && <WelcomeScreen onOpenFile={handleOpenFile} onDocumentOpened={() => setShowHome(false)} onResizePanel={startResizing} />}
               <BookOpening />
             </div>
           </div>
         </div>
 
-        {/* Resizable Chat Panel */}
+        {/* Resizable Chat Panel. On the shelf the book's details take its place; it stays mounted there, with whatever was typed. */}
         {showChat && (
-          <>
+          <div className="flex h-full flex-shrink-0" style={atHome ? { display: 'none' } : undefined} aria-hidden={atHome}>
             {/* Resize Handle */}
             <div
               role="separator" aria-label="AI 패널 너비" aria-orientation="vertical"
@@ -369,7 +371,7 @@ export default function App() {
                 <ChatPanel />
               </div>
             </div>
-          </>
+          </div>
         )}
       </div>
 

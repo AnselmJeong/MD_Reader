@@ -74,12 +74,17 @@ app.whenReady().then(async () => {
     await click('[data-slot="dialog-close"]')
     await wait(`!document.querySelector('[role="dialog"]')`)
     assert.equal(await run(`document.activeElement.title`),'Settings')
+    // The assistant is only beside an open document; the shelf has the book's details there.
+    for(const width of [1200,1000,900]) {
+      win.setSize(width,820)
+      await new Promise(r=>setTimeout(r,300))
+      assert.equal(await run(`document.querySelector('.composer-tools').scrollWidth<=document.querySelector('.composer-tools').clientWidth+1`),true,'composer overflow at '+width)
+    }
     await click('[aria-label="홈"]')
     for(const width of [1200,1000,900]) {
       win.setSize(width,820)
       await new Promise(r=>setTimeout(r,300))
       assert.equal(await run(`document.querySelector('.home-workspace').scrollWidth<=document.querySelector('.home-workspace').clientWidth+1`),true,'home overflow at '+width)
-      assert.equal(await run(`document.querySelector('.composer-tools').scrollWidth<=document.querySelector('.composer-tools').clientWidth+1`),true,'composer overflow at '+width)
     }
     await snap('compact')
     console.log('PASS: recent search/empty state, reopen active document, live reader instance/scroll/draft retained through home, file dialog return, three persistent themes, all settings sections, dialog focus return, 900–1440px layout.')
