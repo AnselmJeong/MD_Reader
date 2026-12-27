@@ -85,7 +85,7 @@ export function BookDetail({ book, from, busy, error, onRead, onChangeCover, onR
   const started = Boolean(details && (details.lastReadAt || details.progress))
   const facts = [format(path), details?.pages ? (/\.pdf$/i.test(path) ? `${details.pages}쪽` : `약 ${details.pages.toLocaleString()}쪽`) : null, folder(path)].filter(Boolean)
   const about = details?.description ?? details?.intro ?? null
-  const coverWidth = Math.round(COVER_HEIGHT * book.size.coverWidth / book.size.coverHeight)
+  const coverWidth = Math.round(COVER_HEIGHT * book.size.coverWidth / book.size.height)
   const spineScale = COVER_HEIGHT / book.size.height
   const place = details?.page && details.pages ? `${details.pages}쪽 중 ${details.page}쪽` : details?.progress != null ? `${Math.round(details.progress * 100)}% 읽음` : null
 

@@ -24,6 +24,7 @@ interface UIState extends ReaderLayout {
   setPdfViewMode: (mode: PdfViewMode) => void
   setPdfLayout: (layout: PdfLayout) => void
   setPdfTwoPages: (twoPages: boolean) => void
+  setShelfScale: (scale: number) => void
 }
 
 export const useUIStore = create<UIState>()(persist((set) => ({
@@ -54,12 +55,13 @@ export const useUIStore = create<UIState>()(persist((set) => ({
   setEpubViewMode: (mode) => set({ epubViewMode: mode }),
   setPdfViewMode: (mode) => set({ pdfViewMode: mode }),
   setPdfLayout: (layout) => set({ pdfLayout: layout }),
-  setPdfTwoPages: (twoPages) => set({ pdfTwoPages: twoPages })
+  setPdfTwoPages: (twoPages) => set({ pdfTwoPages: twoPages }),
+  setShelfScale: (scale) => set({ shelfScale: scale })
 }), {
   name: 'md-reader-layout',
   version: 1,
-  partialize: ({ chatWidth, showChat, showToC, focusMode, epubSpreadMode, epubViewMode, pdfViewMode, pdfLayout, pdfTwoPages }) => ({
-    chatWidth, showChat, showToC, focusMode, epubSpreadMode, epubViewMode, pdfViewMode, pdfLayout, pdfTwoPages
+  partialize: ({ chatWidth, showChat, showToC, focusMode, epubSpreadMode, epubViewMode, pdfViewMode, pdfLayout, pdfTwoPages, shelfScale }) => ({
+    chatWidth, showChat, showToC, focusMode, epubSpreadMode, epubViewMode, pdfViewMode, pdfLayout, pdfTwoPages, shelfScale
   }),
   merge: (saved, current) => ({ ...current, ...restoreReaderLayout(saved) })
 }))

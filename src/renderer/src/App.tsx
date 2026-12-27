@@ -1,4 +1,5 @@
 import { useEffect, useCallback, useMemo, useRef, useState } from 'react'
+import { Upload } from 'lucide-react'
 import { NavigationRail } from './components/NavigationRail'
 import { Toolbar } from './components/Toolbar'
 import { DocumentReader } from './components/DocumentReader/DocumentReader'
@@ -237,8 +238,9 @@ export default function App() {
       }
       dragCounter.current++
       if (e.dataTransfer?.items && e.dataTransfer.items.length > 0) {
-        // Over a book on the home screen an image becomes its cover: keep the book visible.
-        setIsDragging(!(e.target as Element | null)?.closest?.('.book-card[data-cover-drop]'))
+        // On the shelf an image can only become a book's cover: keep the books visible.
+        const images = Array.from(e.dataTransfer.items).every(item => item.type.startsWith('image/'))
+        setIsDragging(!(images && document.querySelector('.home-workspace')))
       }
     }
 
@@ -384,7 +386,7 @@ export default function App() {
       {showSettings && <SettingsModal onClose={toggleSettings} />}
 
       {/* Drag & Drop Overlay */}
-      {isDragging && (
+      {isDragging && (atHome ? <div className="shelf-drop"><p><Upload />놓으면 서가에 꽂고 바로 엽니다<small>.md · .qmd · .epub · .pdf · .txt</small></p></div> : (
         <div className="pointer-events-none absolute inset-0 z-50 flex items-center justify-center bg-surface/85 backdrop-blur-sm">
           <div className="rounded-lg border border-dashed border-accent px-12 py-10 text-center">
             <div className="small-caps mb-4 text-accent">Drop Document</div>
@@ -392,7 +394,7 @@ export default function App() {
             <p className="mt-2 text-sm text-on-surface-muted">Release to begin reading.</p>
           </div>
         </div>
-      )}
+      ))}
     </div>
   )
 }
