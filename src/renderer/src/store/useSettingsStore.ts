@@ -9,6 +9,8 @@ interface SettingsState {
   lineHeight: number
   contentWidth: number
   readerFontFamily: string
+  /** The 3D book rustles as its pages turn. */
+  pageSound: boolean
 
   setTheme: (theme: Theme) => void
   setFontSize: (size: number) => void
@@ -16,6 +18,7 @@ interface SettingsState {
   setLineHeight: (height: number) => void
   setContentWidth: (width: number) => void
   setReaderFontFamily: (fontFamily: string) => void
+  setPageSound: (enabled: boolean) => void
   cycleTheme: () => void
 }
 
@@ -32,6 +35,7 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
   lineHeight: 1.75,
   contentWidth: 64,
   readerFontFamily: '',
+  pageSound: true,
 
   setTheme: (theme) => {
     document.documentElement.setAttribute('data-theme', theme)
@@ -63,6 +67,10 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
   setReaderFontFamily: (fontFamily) => {
     set({ readerFontFamily: fontFamily })
     persistSetting('readerFontFamily', fontFamily)
+  },
+  setPageSound: (enabled) => {
+    set({ pageSound: enabled })
+    persistSetting('pageSound', enabled)
   },
 
   cycleTheme: () => {

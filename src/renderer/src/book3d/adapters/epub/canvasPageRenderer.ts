@@ -5,6 +5,7 @@ import {
   LOGICAL_PAGE_WIDTH,
   type PaginatedPage
 } from './epubPaginator';
+import { drawFeltMark, drawInkUnderline, inkColor, type InkStyle } from '../../core/inkMarks';
 import { getMathImage, MATH_PAD } from './mathLayout';
 
 /** The box of some words on one printed line, in logical page coordinates. */
@@ -14,6 +15,13 @@ export interface PageSelectionRect {
   width: number;
   height: number;
   baseline: number;
+  /** The largest letters on the line. */
+  fontSize: number;
+}
+
+/** Highlighter ink, or a pen's underline, on some words. */
+export interface PageInkRect extends PageSelectionRect {
+  style: InkStyle;
 }
 
 /** A dotted underline under marked words, in logical page coordinates. */
@@ -37,7 +45,8 @@ export async function renderPaginatedPageToCanvas(
   pixelHeight: number,
   imageResolver: PageImageResolver,
   marks?: { rects: PageMarkRect[]; color: string },
-  selection?: { rects: PageSelectionRect[]; color: string }
+  selection?: { rects: PageSelectionRect[]; color: string },
+  ink: PageInkRect[] = []
 ): Promise<void> {
   if (canvas.width !== pixelWidth || canvas.height !== pixelHeight) {
     canvas.width = pixelWidth;
@@ -205,6 +214,17 @@ export async function renderPaginatedPageToCanvas(
     ctx.restore();
   }
 
+  // Highlighter ink. Where two strokes cross on light paper, both show.
+  if (ink.length > 0) {
+    ctx.save();
+    if (theme !== 'dark') ctx.globalCompositeOperation = 'multiply';
+    for (const { x, width, baseline, fontSize, style } of ink) {
+      if (style === 'red-underline') continue;
+      drawFeltMark(ctx, x - 1, baseline - fontSize * 0.98, width + 2, fontSize * 1.32, inkColor(style, theme));
+    }
+    ctx.restore();
+  }
+
   // The reader's selection, under the text like a browser's
   if (selection && selection.rects.length > 0) {
     ctx.save();
@@ -267,6 +287,10 @@ export async function renderPaginatedPageToCanvas(
       const yOffset = run.style.sup ? -run.fontSize * 0.42 : run.style.sub ? run.fontSize * 0.22 : 0;
       ctx.fillText(run.text, baseX + run.x, baseY + yOffset);
     }
+  }
+
+  for (const { x, width, baseline, fontSize, style } of ink) {
+    if (style === 'red-underline') drawInkUnderline(ctx, x, baseline + fontSize * 0.2, width, Math.max(1.4, fontSize * 0.09), inkColor(style, theme));
   }
 
   if (marks && marks.rects.length > 0) {

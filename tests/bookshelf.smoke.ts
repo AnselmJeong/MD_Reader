@@ -13,6 +13,7 @@ import { makePdf } from './helpers/make-pdf'
 
 if (process.env.SMOKE_SCALE) app.commandLine.appendSwitch('force-device-scale-factor', process.env.SMOKE_SCALE)
 const fixture = fs.mkdtempSync(path.join(os.tmpdir(), 'md-reader-shelf-'))
+app.commandLine.appendSwitch('force-prefers-reduced-motion') // 3D books are shown open at once
 app.setPath('userData', path.join(fixture, 'profile'))
 fs.mkdirSync(path.join(fixture, 'books'))
 const write = (name: string, bytes: Buffer) => { const file = path.join(fixture, 'books', name); fs.writeFileSync(file, bytes); return file }

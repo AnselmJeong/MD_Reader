@@ -42,6 +42,61 @@ export function compactOffsetOfCfi(doc: Document, cfi: string): number | null {
   return low
 }
 
+/** The characters [start, end) of the chapter document that a CFI range covers, or null. */
+export function compactRangeOfCfi(doc: Document, cfiRange: string): [number, number] | null {
+  if (!doc.body) return null
+  let range: Range | null = null
+  try { range = new EpubCFI(cfiRange).toRange(doc) } catch { return null }
+  if (!range || range.collapsed) return null
+  const { positions } = chapterTextIndex(doc)
+  const covers = (index: number) => range.comparePoint(positions[index].node, positions[index].offset)
+  /** First character for which the test holds; it holds for all after it. */
+  const firstWhere = (test: (index: number) => boolean) => {
+    let low = 0
+    let high = positions.length
+    while (low < high) {
+      const mid = (low + high) >> 1
+      if (test(mid)) high = mid
+      else low = mid + 1
+    }
+    return low
+  }
+  const start = firstWhere(index => covers(index) >= 0)
+  // `comparePoint` counts the very end of the range as in it: the character there is not covered.
+  const { endContainer, endOffset } = range
+  const end = firstWhere(index => covers(index) > 0 || (positions[index].node === endContainer && positions[index].offset >= endOffset))
+  return end > start ? [start, end] : null
+}
+
+/** The CFI range (as epub.js would make it) of the characters [start, end) in the chapter document. */
+export function cfiRangeForCompact(doc: Document, start: number, end: number, cfiBase: string): string | null {
+  const { positions } = chapterTextIndex(doc)
+  const first = positions[start]
+  const last = positions[end - 1]
+  if (!first || !last || end <= start) return null
+  try {
+    const range = doc.createRange()
+    range.setStart(first.node, first.offset)
+    range.setEnd(last.node, last.offset + 1)
+    return new EpubCFI(range, cfiBase).toString()
+  } catch {
+    return null
+  }
+}
+
+/** The chapter's place in the spine that a CFI names, or -1. */
+export function spinePositionOfCfi(cfi: string): number {
+  try { return new EpubCFI(cfi).spinePos } catch { return -1 }
+}
+
+/** A range of characters in one version of a chapter's text, found again in the other. */
+export function mapCompactRange(fromText: string, toText: string, start: number, end: number): [number, number] | null {
+  const from = mapCompactOffset(fromText, toText, start)
+  if (toText.slice(from, from + end - start) === fromText.slice(start, end)) return [from, from + end - start]
+  const to = mapCompactOffset(fromText, toText, end - 1) + 1
+  return to > from ? [from, to] : null
+}
+
 /** A CFI (as epub.js would make it) for a character offset in the chapter document. */
 export function cfiForCompactOffset(doc: Document, offset: number, cfiBase: string): string | null {
   const { positions } = chapterTextIndex(doc)

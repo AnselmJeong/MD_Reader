@@ -288,6 +288,40 @@
   color: var(--color-surface);
 }
 
+.pen-colors {
+  display: flex;
+  gap: 1px;
+}
+
+.epub-view-controls .pen-colors button {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  min-width: 0;
+  height: 24px;
+  border: 1.5px solid transparent;
+  padding: 0;
+}
+
+.epub-view-controls .pen-colors button:hover {
+  background: transparent;
+}
+
+.epub-view-controls .pen-colors button[aria-pressed='true'] {
+  border-color: var(--color-on-surface);
+}
+
+.pen-colors i {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+}
+
+.pen-colors .underline-ink {
+  height: 3px;
+  border-radius: 2px;
+}
+
 .epub-remote-position {
   position: absolute;
   bottom: 14px;

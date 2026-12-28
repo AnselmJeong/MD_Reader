@@ -12,6 +12,8 @@ import { useUIStore } from '../../../store/useUIStore'
 import { CoachHoverCard, CoachPendingCard } from '../CoachCard'
 import { CoachIntakeDialog } from '../CoachIntakeDialog'
 import { CoachRail } from '../CoachRail'
+import { dressBook, isFirstOpening, openBook, useBookOpening3d } from '../hooks/useBookOpening3d'
+import { PenControls, usePen } from '../PenControls'
 import { ReadingPaneFooter, ReadingPaneHeader, ReadingSensesPanel } from '../ReadingChrome'
 import { closePdfEngine, createPdfEngine, pdfBuffer } from './pdfEngine'
 import { pdfTitle } from './pdfOutline'
@@ -53,8 +55,12 @@ export function Pdf3DView({ tab }: { tab: PdfDocumentTab }) {
     let disposed = false
     let opened: PdfAdapter | null = null
     let engine: PdfEngine<Blob> | null = null
-    const stage = new BookStage(host, displayFor(themeRef.current), { onPageChanged: page => { if (!disposed && opened) setIndex(page) } })
+    const stage = new BookStage(host, displayFor(themeRef.current), {
+      onPageChanged: page => { if (!disposed && opened) setIndex(page) },
+      startClosed: isFirstOpening(tab.documentHash)
+    })
     stageRef.current = stage
+    const cover = dressBook(stage, { filePath: tab.filePath, title: pdfTitle(tab.fileName), cloth: displayFor('light').bindingColor })
     const gestures = new GestureController(stage, {
       isTapBlocked: event => gestureRef.current.tap(gestureRef.current.pointAt(event)),
       selection: {
@@ -80,6 +86,7 @@ export function Pdf3DView({ tab }: { tab: PdfDocumentTab }) {
       ;(window as unknown as { __mdReader3dStage?: BookStage }).__mdReader3dStage = stage // for smoke tests
       fitLayout()
       stage.setDocument(book, tab.currentPage)
+      openBook(stage, tab.documentHash, cover)
       setAdapter(book)
     })().catch(cause => {
       if (disposed) return
@@ -100,6 +107,8 @@ export function Pdf3DView({ tab }: { tab: PdfDocumentTab }) {
   }, [tab.documentHash]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => { stageRef.current?.applyDisplaySettings(displayFor(theme)) }, [theme])
+  useBookOpening3d(() => stageRef.current, () => hostRef.current)
+  const pen = usePen(() => stageRef.current, adapter !== null)
 
   const page = Math.max(1, index)
   const left = index - (index % 2)
@@ -124,7 +133,7 @@ export function Pdf3DView({ tab }: { tab: PdfDocumentTab }) {
     },
     reveal: pageIndex => { if (!visiblePages.includes(pageIndex + 1)) goTo(pageIndex + 1) }
   }
-  const marks = usePdfMarks(tab, adapter, page, String(left), places)
+  const marks = usePdfMarks(tab, adapter, page, String(left), places, pen.style)
   const coach = usePdfCoach(tab, marks.text, { outline: isOutlineRead ? outline : null, pageCount, visiblePages, boxOf: places.boxOf })
   const pointAt = (event: { clientX: number; clientY: number }): PagePoint | null => {
     const pick = stageRef.current?.pickPage(event.clientX, event.clientY)
@@ -227,7 +236,7 @@ export function Pdf3DView({ tab }: { tab: PdfDocumentTab }) {
 
       <div className="reading-viewport epub-3d-viewport" data-book-status={failed ? 'error' : adapter ? 'ready' : 'loading'}>
         <div ref={hostRef} className="epub-3d-host" aria-label="3D 책" />
-        {!adapter && !failed && <div className="epub-3d-status ui-text">3D 책을 준비하는 중…</div>}
+        {!adapter && !failed && <div className="epub-3d-note ui-text">3D 책을 준비하는 중…</div>}
         {failed && (
           <div className="epub-3d-status ui-text">
             <p>PDF를 열 수 없습니다.</p>
@@ -241,10 +250,11 @@ export function Pdf3DView({ tab }: { tab: PdfDocumentTab }) {
       <button onClick={() => stageRef.current?.nextPage()} className="epub-page-button epub-page-button-right" title="다음 쪽">›</button>
       <div className="epub-view-controls ui-text">
         <button onClick={() => setPdfViewMode('2d')} title="2D 보기로 돌아가기">2D로</button>
+        <PenControls pen={pen} />
         <button onClick={() => useCoachStore.getState().setIntakeOpen(true)} aria-pressed={coachEnabled} className={coachEnabled ? 'active' : ''} title="독서 코치 설정">코치</button>
       </div>
       <ReadingPaneFooter progress={progress} detail={pageCount ? `${visiblePages.join('–')} / ${pageCount}쪽` : '3D'} />
-      <ReadingSensesPanel pageOnly />
+      <ReadingSensesPanel pageOnly is3D />
       <PdfMarksUi marks={marks} onAsk={coach.recordMiss} onCoachCard={(...selection) => { void coach.createCardFromSelection(...selection) }} />
       <CoachIntakeDialog />
       <CoachRail visibleText={coach.visibleText} atChapterEnd={coach.atChapterEnd} />
