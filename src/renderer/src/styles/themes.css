@@ -133,25 +133,34 @@
   --shadow-lg: 0 8px 24px rgba(0,0,0,0.5);
 }
 
-/* Shared ReUI / reader palette. Existing document tokens remain the source of truth. */
+/* The app around the book is always the dark of the bookcase's wood (`data-theme="dark"` on <html>).
+   The reader's theme is the paper: it is set on the page alone (.reader-page-canvas), so ivory pages
+   lie in a dark room. */
 [data-theme='light'] {
-  --paper: #fbfaf7; --paper-2: #f2f1eb; --ink: #242a25; --ink-2: #465045;
-  --ink-3: #e8eae2; --mute: #6d746c; --accent: #4d6545;
-  --color-accent-hover: #3c5136; --color-chat-user: #e8eee2;
-  --shadow-sm: 0 1px 3px #26332308; --shadow-md: 0 6px 24px #2633230a;
+  color-scheme: light;
+  --paper: #fbf7ee; --paper-2: #f3ede0; --ink: #29231c; --ink-2: #50463a;
+  --ink-3: #ebe3d3; --mute: #756a5b; --accent: #85592a;
+  --color-accent-hover: #6c4720; --color-chat-user: #efe6d3;
+  --shadow-sm: 0 1px 3px #2a1c1008; --shadow-md: 0 6px 24px #2a1c100a;
 }
 [data-theme='sepia'] {
+  color-scheme: light;
   --accent: #6f623e; --color-accent-hover: #5e5134;
   --color-chat-bg: var(--paper); --color-chat-ai: transparent;
   --color-reading-progress: var(--accent);
 }
 [data-theme='dark'] {
-  --paper: #1a201c; --paper-2: #202821; --ink: #e7ece3; --ink-2: #bdc7b8;
-  --ink-3: #303b30; --mute: #a3afa0; --accent: #abc79a;
-  --color-accent-hover: #c4d9b6; --color-chat-bg: var(--paper);
-  --color-chat-user: #303e2e; --color-chat-ai: transparent;
-  --color-reading-progress: var(--accent); --color-code-bg: #252e26;
+  color-scheme: dark;
+  --paper: #1f1a16; --paper-2: #181410; --ink: #f0e7d8; --ink-2: #cfc3b1;
+  --ink-3: #352c24; --mute: #a99b88; --accent: #e2b876;
+  --hair: #f3dfc01a; --hair-2: #f3dfc02b; --hair-3: #f3dfc047;
+  --selection-menu-bg: #3a3027; --selection-menu-fg: #f6eee0; --selection-menu-hair: #f3dfc02e;
+  --color-accent-hover: #f0cd95; --color-chat-bg: var(--paper);
+  --color-chat-user: #352b21; --color-chat-ai: transparent;
+  --color-reading-progress: var(--accent); --color-code-bg: #2a231d;
   --color-blockquote-border: var(--accent);
+  --color-callout-note: #26231f; --color-callout-warning: #33270f; --color-callout-important: #351b16; --color-callout-definition: #1f2a1c;
+  --shadow-md: 0 6px 20px #0006; --shadow-lg: 0 14px 40px #0009;
 }
 :root, [data-theme] {
   --radius: .75rem;
@@ -162,8 +171,12 @@
   --secondary: var(--paper-2); --secondary-foreground: var(--ink-2);
   --muted: var(--paper-2); --muted-foreground: var(--mute);
   --accent-foreground: var(--ink); --input: var(--hair-2); --ring: var(--accent);
-  --destructive: #bf4337; --rail: #252e24; --rail-fg: #dde5d7;
-  --rail-active: #4f6446; --featured: #e7ebdd;
+  --destructive: #bf4337; --featured: #efe6d3;
 }
-[data-theme='sepia'] { --featured: #e9dfc9; --rail: #353225; --rail-active: #6b6348; }
-[data-theme='dark'] { --primary-foreground: #172014; --featured: #2b3829; --rail: #131914; --rail-active: #3c5136; }
+[data-theme='sepia'] { --featured: #e9dfc9; }
+/* Buttons that matter are the cream of a page, the one light thing in the room beside the books. */
+[data-theme='dark'] {
+  --popover: #28211b; --primary: #eedfc0; --primary-foreground: #2a2016;
+  --secondary: #2e261f; --muted: #2b241d; --destructive: #f0897c; --featured: #332920;
+  --rail: #120f0c; --rail-fg: #c9bca8; --rail-active: #3a2e22;
+}

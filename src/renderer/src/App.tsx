@@ -45,7 +45,7 @@ export default function App() {
   const chatIsStreaming = useChatStore(s => s.isStreaming)
 
   const { fontSize, aiSidebarFontSize, lineHeight, contentWidth, readerFontFamily, setTheme, setFontSize, setAiSidebarFontSize, setLineHeight, setContentWidth, setReaderFontFamily, setPageSound, cycleTheme } = useSettingsStore()
-  const { showChat, showSettings, showSearch, toggleChat, toggleSettings, toggleToC, setShowSearch, chatWidth, setChatWidth } = useUIStore()
+  const { showChat, showSettings, showSearch, toggleChat, toggleSettings, toggleToC, setShowSearch, chatWidth, setChatWidth, lampOn } = useUIStore()
   const atHome = showHome || !activeTab
   const chatContextMeta = useMemo(() => getChatContextMeta(activeTab), [
     activeTab?.kind,
@@ -90,6 +90,7 @@ export default function App() {
   }, [setChatWidth])
 
   useEffect(() => { setShowHome(false) }, [activeTab?.id])
+  useEffect(() => { document.documentElement.dataset.lamp = lampOn ? 'on' : 'off' }, [lampOn])
   // Floating reader UI (coach and link cards) is portalled to <body>, outside the hidden reader layer.
   useEffect(() => {
     document.body.toggleAttribute('data-reader-hidden', showHome)

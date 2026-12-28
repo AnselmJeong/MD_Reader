@@ -56,7 +56,7 @@ export function BibliographyControl({ tab }: { tab: MarkdownDocumentTab }) {
             {tab.customBibFilePath ? 'Custom file · saved for this document' : 'Automatic · same name first, then a sibling .bib file'}
           </p>
           <p className="mt-2 break-all select-text">{tab.bibFilePath || 'No bibliography found.'}</p>
-          {(error || tab.bibError) && <p role="alert" className="mt-2 break-words text-red-500">{error || tab.bibError}</p>}
+          {(error || tab.bibError) && <p role="alert" className="mt-2 break-words text-destructive">{error || tab.bibError}</p>}
           <div className="mt-3 flex flex-wrap gap-2">
             <button disabled={busy} onClick={() => void changeBibliography(false)} className="rounded border border-border px-2 py-1.5 hover:bg-surface disabled:opacity-40">
               {busy ? 'Loading…' : 'Choose .bib file…'}

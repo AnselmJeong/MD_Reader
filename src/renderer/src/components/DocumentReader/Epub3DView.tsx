@@ -36,7 +36,7 @@ import { TocPanel } from './TocPanel'
 // a copy, marked with a highlighter pen, and searched. Notes stay in 2D; switching keeps the
 // reading position.
 
-const DISPLAY: Omit<DisplaySettings, 'theme'> = {
+const DISPLAY: Omit<DisplaySettings, 'theme' | 'lampOn'> = {
   curvature: 0.65,
   shadowStrength: 0.55,
   bleedThrough: false,
@@ -139,6 +139,7 @@ export function Epub3DView({ tab }: { tab: EpubDocumentTab }) {
   typographyRef.current = typographyFor(fontSize, lineHeight, readerFontFamily)
   const themeRef = useRef<ThemeMode>(theme)
   themeRef.current = theme
+  const lampOn = useUIStore(state => state.lampOn)
 
   const describePage = useCallback((page: number): PageInfo => {
     const adapter = adapterRef.current
@@ -174,7 +175,7 @@ export function Epub3DView({ tab }: { tab: EpubDocumentTab }) {
     if (!host) return
     let disposed = false
     setStatus('loading')
-    const stage = new BookStage(host, { ...DISPLAY, theme: themeRef.current }, {
+    const stage = new BookStage(host, { ...DISPLAY, theme: themeRef.current, lampOn: useUIStore.getState().lampOn }, {
       onPageChanged: (page) => { if (!disposed) setInfo(describePage(page)) },
       startClosed: isFirstOpening(tab.documentHash)
     })
@@ -245,8 +246,8 @@ export function Epub3DView({ tab }: { tab: EpubDocumentTab }) {
 
   // ─── Theme and typography ───
   useEffect(() => {
-    stageRef.current?.applyDisplaySettings({ ...DISPLAY, theme })
-  }, [theme])
+    stageRef.current?.applyDisplaySettings({ ...DISPLAY, theme, lampOn })
+  }, [theme, lampOn])
 
   const typographyKey = `${fontSize}|${lineHeight}|${readerFontFamily}`
   const appliedTypography = useRef(typographyKey)

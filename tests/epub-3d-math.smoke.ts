@@ -74,13 +74,18 @@ a { color: #3b4a9a; }
     }
     await shot('math-2d')
     if (!given) {
+      const paper = async (name: string) => {
+        await run(`document.querySelector('[aria-label="읽기 감각 조정"]').click()`)
+        await pause(200)
+        await run(`[...document.querySelectorAll('.reading-theme-options button')].find(b => b.textContent === ${JSON.stringify(name)}).click(); document.querySelector('.reading-senses-backdrop').click()`)
+      }
       // The book's own dark styles follow the reader's theme, not the system's.
       const boxBackground = () => run(`(() => { const d = Array.from(document.querySelectorAll('iframe')).map(f => f.contentDocument).find(d => d?.querySelector('.math-explain')); return d ? d.defaultView.getComputedStyle(d.querySelector('.math-explain')).backgroundColor : null })()`)
       assert.equal(await boxBackground(), 'rgb(243, 241, 234)', 'light reader theme shows the book in its light design')
-      await run(`window.api.settings.set('theme', 'dark')`)
+      await paper('심야')
       await pause(400)
       assert.equal(await boxBackground(), 'rgb(28, 30, 43)', 'dark reader theme shows the book in its dark design')
-      await run(`window.api.settings.set('theme', 'light')`)
+      await paper('상아지')
       await pause(400)
       assert.equal(await boxBackground(), 'rgb(243, 241, 234)', 'back to the light design')
     }

@@ -24,16 +24,19 @@ import { usePdfCoach } from './usePdfCoach'
 import { usePdfMarks, type PdfPlaces } from './usePdfMarks'
 import { isEditableTarget, usePdfReading } from './usePdfReading'
 
+const BINDING_COLOR = '#6a3326'
+
 /** A PDF's pages keep their own colours in the dark theme (figures would suffer): only the room goes dark. */
-const displayFor = (theme: ThemeMode): DisplaySettings => ({
+const displayFor = (theme: ThemeMode, lampOn: boolean): DisplaySettings => ({
   curvature: 0.65,
   shadowStrength: 0.55,
   bleedThrough: false,
   bleedStrength: 0.18,
-  bindingColor: '#6a3326',
+  bindingColor: BINDING_COLOR,
   showPerfHud: false,
   theme: theme === 'dark' ? 'light' : theme,
-  surroundings: theme
+  surroundings: theme,
+  lampOn
 })
 
 export function Pdf3DView({ tab }: { tab: PdfDocumentTab }) {
@@ -42,6 +45,7 @@ export function Pdf3DView({ tab }: { tab: PdfDocumentTab }) {
   const theme = useSettingsStore(state => state.theme)
   const themeRef = useRef(theme)
   themeRef.current = theme
+  const lampOn = useUIStore(state => state.lampOn)
   const { showToC, toggleToC, focusMode, toggleFocusMode, setPdfViewMode } = useUIStore()
   const coachEnabled = useCoachStore(state => Boolean(state.preferences?.enabled))
   const [adapter, setAdapter] = useState<PdfAdapter | null>(null)
@@ -55,12 +59,12 @@ export function Pdf3DView({ tab }: { tab: PdfDocumentTab }) {
     let disposed = false
     let opened: PdfAdapter | null = null
     let engine: PdfEngine<Blob> | null = null
-    const stage = new BookStage(host, displayFor(themeRef.current), {
+    const stage = new BookStage(host, displayFor(themeRef.current, useUIStore.getState().lampOn), {
       onPageChanged: page => { if (!disposed && opened) setIndex(page) },
       startClosed: isFirstOpening(tab.documentHash)
     })
     stageRef.current = stage
-    const cover = dressBook(stage, { filePath: tab.filePath, title: pdfTitle(tab.fileName), cloth: displayFor('light').bindingColor })
+    const cover = dressBook(stage, { filePath: tab.filePath, title: pdfTitle(tab.fileName), cloth: BINDING_COLOR })
     const gestures = new GestureController(stage, {
       isTapBlocked: event => gestureRef.current.tap(gestureRef.current.pointAt(event)),
       selection: {
@@ -106,7 +110,7 @@ export function Pdf3DView({ tab }: { tab: PdfDocumentTab }) {
     // The file is opened once; the page it opens at is only read then.
   }, [tab.documentHash]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  useEffect(() => { stageRef.current?.applyDisplaySettings(displayFor(theme)) }, [theme])
+  useEffect(() => { stageRef.current?.applyDisplaySettings(displayFor(theme, lampOn)) }, [theme, lampOn])
   useBookOpening3d(() => stageRef.current, () => hostRef.current)
   const pen = usePen(() => stageRef.current, adapter !== null)
 

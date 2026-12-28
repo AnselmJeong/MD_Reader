@@ -15,6 +15,7 @@ import { useParagraphFocus } from './hooks/useParagraphFocus'
 import { useTextSelectionHighlight } from './hooks/useTextSelectionHighlight'
 import { useLinkTooltip } from './hooks/useLinkTooltip'
 import { useDocumentStore, type MarkdownDocumentTab } from '../../store/useDocumentStore'
+import { useSettingsStore } from '../../store/useSettingsStore'
 import { useUIStore } from '../../store/useUIStore'
 import { Pdf3DView } from './pdf/Pdf3DView'
 import { PdfDocumentView } from './pdf/PdfDocumentView'
@@ -32,6 +33,7 @@ function stripPrimaryHeading(content: string): string {
 function MarkdownDocumentView({ tab }: { tab: MarkdownDocumentTab }) {
   const { updateContent } = useDocumentStore()
   const { focusMode, showToC, showSearch, setShowSearch, toggleFocusMode, toggleToC } = useUIStore()
+  const paper = useSettingsStore(state => state.theme)
   const { content, bibContent, fileName, wordCount, readingTime } = tab
   const scrollRef = useRef<HTMLDivElement>(null)
   const documentBodyRef = useRef<HTMLDivElement>(null)
@@ -179,7 +181,7 @@ function MarkdownDocumentView({ tab }: { tab: MarkdownDocumentTab }) {
 
       {/* Document content */}
       <div className="reading-viewport">
-        <article ref={scrollRef} className="reader-page-canvas" tabIndex={-1}>
+        <article ref={scrollRef} className="reader-page-canvas" data-theme={paper} tabIndex={-1}>
           <div ref={documentBodyRef} className="document-body reader-page-inner">
             <div className="document-preface">
               <div className="document-breadcrumb">

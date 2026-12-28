@@ -144,11 +144,14 @@ export const SHELF_EDGES = 72
 /** The scale the shelf gets in `room` pixels: a narrow window still holds the widest cover. */
 export const fittingScale = (scale: number, room: number) => Math.min(scale, room / (SHELF_EDGES + MAX_BOOK_HEIGHT * 0.8))
 
+/** The lamp stands at the left end of the top shelf, where the light on the books comes from. */
+export const LAMP_WIDTH = 128
+
 export interface ShelfBook extends BookSize { id: string }
 export type ShelfItem =
   | { kind: 'book'; id: string; pose: BookPose }
   | { kind: 'stack'; ids: string[] }
-export interface Shelf { items: ShelfItem[]; count: number; /** Room is left at the end for an ornament. */ decor: boolean }
+export interface Shelf { items: ShelfItem[]; count: number; /** Room is left at the end for an ornament. */ decor: boolean; /** It begins with the lamp. */ lamp: boolean }
 
 /**
  * Books come most recently read first. Those on the top shelf face the reader; the rest stand
@@ -157,7 +160,8 @@ export interface Shelf { items: ShelfItem[]; count: number; /** Room is left at 
 export function layoutShelves(books: ShelfBook[], width: number, maxCovers = 6): Shelf[] {
   if (!books.length || width <= 0) return []
   const shelves: Shelf[] = []
-  let used = 0
+  const lamp = lampRoom(books, width)
+  let used = lamp
   let covers = 0
   while (covers < Math.min(books.length, maxCovers)) {
     const next = used + (covers ? COVER_GAP : 0) + books[covers].coverWidth
@@ -165,7 +169,7 @@ export function layoutShelves(books: ShelfBook[], width: number, maxCovers = 6):
     used = next
     covers++
   }
-  shelves.push({ items: books.slice(0, covers).map(({ id }) => ({ kind: 'book', id, pose: 'cover' })), count: covers, decor: width - used >= DECOR_WIDTH + COVER_GAP })
+  shelves.push({ items: books.slice(0, covers).map(({ id }) => ({ kind: 'book', id, pose: 'cover' })), count: covers, decor: width - used >= DECOR_WIDTH + COVER_GAP, lamp: lamp > 0 })
 
   let rest = books.slice(covers)
   for (let row = 0; rest.length; row++) {
@@ -192,7 +196,134 @@ export function layoutShelves(books: ShelfBook[], width: number, maxCovers = 6):
       if (pile.length) items.push({ kind: 'stack', ids: pile.sort((a, b) => a.height - b.height).map(book => book.id) })
       count += pile.length
     }
-    shelves.push({ items, count, decor: space >= DECOR_WIDTH + STACK_GAP })
+    shelves.push({ items, count, decor: space >= DECOR_WIDTH + STACK_GAP, lamp: false })
   }
   return shelves
+}
+
+/** A shelf too narrow for the lamp and a book goes without the lamp. */
+const lampRoom = (books: ShelfBook[], width: number) => width >= LAMP_WIDTH + Math.max(...books.map(book => book.coverWidth)) ? LAMP_WIDTH : 0
+
+/**
+ * Books in an order of the reader's choosing, from left to right and top to bottom. Every shelf mixes
+ * spines with a few covers or a short pile, so that a long row does not become a wall of spines.
+ */
+export function arrangeShelves(books: ShelfBook[], width: number): Shelf[] {
+  if (!books.length || width <= 0) return []
+  const shelves: Shelf[] = []
+  const lamp = lampRoom(books, width)
+  let rest = books
+  for (let row = 0; rest.length; row++) {
+    const items: ShelfItem[] = []
+    const widestCover = Math.max(...rest.map(book => book.coverWidth)) + COVER_GAP
+    const start = row === 0 ? lamp : 0
+    let space = width - start
+    let count = 0
+    const roomy = rest.length >= 6 && space >= 560
+    // Covers take at most two fifths of a shelf.
+    const facing = roomy && row % 3 !== 2 ? Math.max(1, Math.min(row % 3 === 0 ? 3 : 2, Math.floor(space * 0.4 / widestCover))) : 0
+    const lying = roomy && row % 3 !== 0 && rest.length - facing >= 7 && space - facing * widestCover >= 640 ? 3 : 0
+    const face = () => {
+      for (const book of rest.slice(0, facing)) { items.push({ kind: 'book', id: book.id, pose: 'cover' }); space -= book.coverWidth + COVER_GAP; count++ }
+      rest = rest.slice(facing)
+    }
+    if (row % 3 === 1) face()
+    const kept = (row % 3 === 0 ? facing * widestCover : 0) + (lying ? Math.max(...rest.map(book => book.height)) + STACK_GAP : 0)
+    const after = (row % 3 === 0 ? facing : 0) + lying
+    let standing = 0
+    while (standing < rest.length - after && rest[standing].thickness <= space - kept) space -= rest[standing++].thickness
+    if (!standing && !count && !after) standing = 1
+    const last = rest[standing - 1]
+    const leans = standing >= 4 && space - kept >= leanRoom(last.height)
+    if (leans) space -= leanRoom(last.height)
+    rest.slice(0, standing).forEach((book, index) => items.push({ kind: 'book', id: book.id, pose: leans && index === standing - 1 ? 'lean' : 'upright' }))
+    count += standing
+    rest = rest.slice(standing)
+    if (row % 3 === 0) face()
+    if (lying) {
+      const pile: ShelfBook[] = []
+      let tall = 0
+      while (pile.length < lying && rest.length && tall + rest[0].thickness <= MAX_BOOK_HEIGHT * 0.86) { tall += rest[0].thickness; pile.push(rest[0]); rest = rest.slice(1) }
+      items.push({ kind: 'stack', ids: pile.sort((a, b) => a.height - b.height).map(book => book.id) })
+      space -= Math.max(...pile.map(book => book.height)) + STACK_GAP
+      count += pile.length
+    }
+    shelves.push({ items, count, decor: space >= DECOR_WIDTH + STACK_GAP, lamp: start > 0 })
+  }
+  return shelves
+}
+
+// ─── Order ───
+
+export const SHELF_ORDERS = ['recent', 'length', 'color', 'author', 'title'] as const
+export type ShelfOrder = typeof SHELF_ORDERS[number]
+export interface SortableBook { path: string; title: string; author: string | null; pages: number | null; colors: { background: string } }
+
+/** The first author as filed in a library: a Latin name by its surname. */
+function filedAuthor(author: string | null): string {
+  const first = author?.split(/[,;&]/)[0].trim() ?? ''
+  if (!/^[\u0000-\u024f]+$/.test(first)) return first
+  const words = first.split(/\s+/)
+  return [words.pop(), ...words].join(' ')
+}
+const filedTitle = (title: string) => spineTitle(title).replace(/^(the|an?)\s+/i, '').replace(/^[^\p{L}\p{N}]+/u, '')
+
+/** Red, green and blue (0 to 1) of the two notations spine colours are written in. */
+function rgbOf(color: string): Rgb {
+  const [a = 0, b = 0, c = 0] = (color.match(/[\d.]+/g) ?? []).map(Number)
+  if (!color.startsWith('oklch')) return [a / 255, b / 255, c / 255]
+  const [x, y] = [b * Math.cos(c * Math.PI / 180), b * Math.sin(c * Math.PI / 180)]
+  const [l, m, s] = [a + 0.3963 * x + 0.2158 * y, a - 0.1056 * x - 0.0639 * y, a - 0.0895 * x - 1.2915 * y].map(value => value ** 3)
+  return [4.0767 * l - 3.3077 * m + 0.2310 * s, -1.2684 * l + 2.6098 * m - 0.3413 * s, -0.0042 * l - 0.7034 * m + 1.7076 * s]
+    .map(value => clamp(value <= 0.0031 ? 12.92 * value : 1.055 * value ** (1 / 2.4) - 0.055, 0, 1)) as Rgb
+}
+
+const HUES: Array<[until: number, name: string]> = [[22, '빨강'], [48, '주황'], [72, '노랑'], [176, '초록'], [255, '파랑'], [300, '보라'], [345, '분홍']]
+
+/** Where a colour comes in the row: around the rainbow from red, then from white to black. */
+export function colorPlace(color: string): { rank: number; name: string } {
+  const [r, g, b] = rgbOf(color)
+  const [max, min] = [Math.max(r, g, b), Math.min(r, g, b)]
+  const spread = max - min
+  const light = (max + min) / 2
+  // Too pale, too dark or too dull to be called a colour.
+  if (spread < 0.09 || (light > 0.74 && spread < 0.25) || spread / (1 - Math.abs(2 * light - 1)) < 0.16) return { rank: 1000 + (1 - light) * 100, name: light > 0.72 ? '흰색' : light > 0.25 ? '회색' : '검정' }
+  const hue = (60 * (max === r ? (g - b) / spread : max === g ? 2 + (b - r) / spread : 4 + (r - g) / spread) + 360) % 360
+  const turned = hue >= 345 ? hue - 360 : hue
+  return { rank: turned + 15, name: HUES.find(([until]) => turned < until)?.[1] ?? '빨강' }
+}
+
+const byName = new Intl.Collator('ko', { numeric: true, sensitivity: 'base' })
+
+/** `books` come most recently read first, and stay so where the order does not tell them apart. */
+export function sortBooks<T extends SortableBook>(books: T[], order: ShelfOrder): T[] {
+  if (order === 'recent') return books
+  const compare: Record<Exclude<ShelfOrder, 'recent'>, (a: T, b: T) => number> = {
+    length: (a, b) => (a.pages ?? Infinity) === (b.pages ?? Infinity) ? 0 : (a.pages ?? Infinity) - (b.pages ?? Infinity),
+    color: (a, b) => colorPlace(a.colors.background).rank - colorPlace(b.colors.background).rank,
+    // Books without an author come last.
+    author: (a, b) => Number(!a.author) - Number(!b.author) || byName.compare(filedAuthor(a.author), filedAuthor(b.author)),
+    title: (a, b) => byName.compare(filedTitle(a.title), filedTitle(b.title))
+  }
+  return [...books].sort(compare[order])
+}
+
+const INITIALS = 'ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ'
+function initial(name: string): string {
+  const char = name[0] ?? ''
+  const syllable = char.charCodeAt(0) - 0xac00
+  return syllable >= 0 && syllable < 11172 ? INITIALS[Math.floor(syllable / 588)] : char.normalize('NFD')[0]?.toUpperCase() ?? ''
+}
+
+/** What the plate under a shelf says about its books, given in order: where the shelf begins and ends. */
+export function shelfLabel(books: SortableBook[], order: Exclude<ShelfOrder, 'recent'>): string {
+  const nameOf = (book: SortableBook) => {
+    if (order === 'length') return book.pages ? String(book.pages) : ''
+    if (order === 'color') return colorPlace(book.colors.background).name
+    return initial(order === 'author' ? filedAuthor(book.author) : filedTitle(book.title))
+  }
+  const names = books.map(nameOf).filter(Boolean)
+  if (!names.length) return order === 'length' ? '분량 모름' : order === 'author' ? '저자 모름' : '서가'
+  const [first, last] = [names[0], names[names.length - 1]]
+  return `${first === last ? first : `${first} – ${last}`}${order === 'length' ? '쪽' : ''}`
 }

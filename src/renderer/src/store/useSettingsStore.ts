@@ -2,6 +2,9 @@ import { create } from 'zustand'
 
 type Theme = 'light' | 'sepia' | 'dark'
 
+/** The theme is the paper of the pages; the app around them is always dark. */
+export const PAPERS: ReadonlyArray<readonly [Theme, string]> = [['light', '상아지'], ['sepia', '황혼'], ['dark', '심야']]
+
 interface SettingsState {
   theme: Theme
   fontSize: number
@@ -38,7 +41,6 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
   pageSound: true,
 
   setTheme: (theme) => {
-    document.documentElement.setAttribute('data-theme', theme)
     set({ theme })
     persistSetting('theme', theme)
   },
@@ -77,7 +79,6 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
     const { theme } = get()
     const idx = themeOrder.indexOf(theme)
     const next = themeOrder[(idx + 1) % themeOrder.length]
-    document.documentElement.setAttribute('data-theme', next)
     set({ theme: next })
     persistSetting('theme', next)
   }

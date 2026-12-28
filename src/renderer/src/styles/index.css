@@ -124,8 +124,8 @@ body {
 
 .selection-menu-primary {
   border-radius: 6px;
-  background: var(--accent);
-  color: #fff;
+  background: var(--primary);
+  color: var(--primary-foreground);
   font-weight: 600;
 }
 
@@ -401,10 +401,12 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outlin
 .rail-monogram { font: italic 28px Newsreader, Georgia, serif; margin-bottom: 20px; }
 .navigation-rail button { width: 42px; height: 42px; display: grid; place-items: center; border-radius: 12px; transition: background 160ms, transform 160ms; }
 .navigation-rail button:hover { background: #ffffff12; }
-.navigation-rail button[aria-current=page] { background: var(--rail-active); color: white; }
+.navigation-rail button[aria-current=page] { background: var(--rail-active); color: var(--accent); }
 .navigation-rail button:disabled { opacity: .3; }
 .navigation-rail svg { width: 19px; height: 19px; stroke-width: 1.65; }
-.navigation-rail .rail-settings { margin-top: auto; }
+.navigation-rail .rail-lamp { margin-top: auto; }
+.navigation-rail .rail-lamp[aria-checked=true] { color: #ffd592; }
+.navigation-rail .rail-lamp[aria-checked=true] svg { filter: drop-shadow(0 0 6px #ffb84daa); }
 .home-workspace { height: 100%; overflow-y: auto; padding: clamp(24px, 4vw, 56px); display: flex; flex-direction: column; gap: 28px; }
 .home-workspace > * { width: 100%; max-width: 1240px; margin-inline: auto; flex-shrink: 0; }
 .home-heading { display: flex; align-items: center; justify-content: space-between; gap: 20px; }
@@ -425,7 +427,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outlin
 .document-tab { border-radius: 8px; border: 1px solid transparent; height: 30px; }
 .document-tab:has(button:first-child:focus-visible) { outline: 2px solid var(--accent); }
 /* All reader controls share the shell's geometry; publication layout is untouched. */
-.reading-pane-header { background: var(--paper); border-bottom-color: var(--hair); min-height: 48px; }
+.reading-pane-header { background: var(--paper-2); border-bottom-color: var(--hair); min-height: 48px; }
 .reading-icon-button, .reading-focus-button, .contents-rail-button { border-radius: 8px; }
 .reading-senses-panel, .selection-floating-menu, .selection-highlight-popover { border-radius: 12px; box-shadow: var(--shadow-lg); }
 .chat-workspace { height: 100%; display: flex; flex-direction: column; min-width: 0; background: var(--paper); container-type: inline-size; }
@@ -499,3 +501,4 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outlin
    hidden, so hide every descendant explicitly. */
 .reader-layer[data-hidden='true'], .reader-layer[data-hidden='true'] * { visibility: hidden !important; }
 body[data-reader-hidden] .reader-overlay { display: none !important; }
+[data-slot='toggle-group-item'][data-state='on'] { background: var(--ink-3); color: var(--accent); }

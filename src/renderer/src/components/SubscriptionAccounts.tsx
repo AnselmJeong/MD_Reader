@@ -43,7 +43,7 @@ export function SubscriptionAccounts({ onModelsChanged }: { onModelsChanged: () 
       return <div key={provider} className="rounded-md border border-border p-3 space-y-2">
         <div className="text-sm font-medium text-on-surface">{provider === 'codex' ? 'GPT · ChatGPT subscription' : 'Claude · Claude subscription'}</div>
         <p className="text-xs text-on-surface-muted">{account ? labels[account.state] : '연결 확인 중…'}{account?.plan ? ` · ${account.plan}` : ''}{account?.cliVersion ? ` · CLI ${account.cliVersion}` : ''}</p>
-        {account?.error && <p role="status" className="text-xs text-red-600">{account.error}</p>}
+        {account?.error && <p role="status" className="text-xs text-destructive">{account.error}</p>}
         {provider === 'codex' && status?.codex.state === 'connected' && <div className="text-xs text-on-surface-muted">
           {status.codex.ordinaryUsageAllowed === null ? '사용 가능 한도를 확인할 수 없습니다.' : status.codex.ordinaryUsageAllowed ? '구독 사용 가능' : '구독 한도 도달'}
           {status.codex.quotas.map(quota => <div key={quota.id}>{quota.name}: {[quota.primary, quota.secondary].filter(w => w !== null).map(w => `${Math.max(0, 100 - w.usedPercent)}% 남음${w.resetsAt ? ` · ${new Date(w.resetsAt * 1000).toLocaleString()} 초기화` : ''}`).join(' / ')}</div>)}
@@ -61,6 +61,6 @@ export function SubscriptionAccounts({ onModelsChanged }: { onModelsChanged: () 
         </div>
       </div>
     })}
-    {error && <p role="alert" className="text-xs text-red-600">{error}</p>}
+    {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
   </div>
 }

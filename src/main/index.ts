@@ -24,7 +24,7 @@ function createWindow(): void {
     show: false,
     titleBarStyle: 'hiddenInset',
     trafficLightPosition: { x: 15, y: 15 },
-    backgroundColor: '#fafaf9',
+    backgroundColor: '#181410',
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       contextIsolation: true,

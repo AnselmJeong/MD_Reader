@@ -61,9 +61,11 @@ app.whenReady().then(async () => {
     await wait(`!!document.querySelector('[role="dialog"]')`)
     await run(`window.dispatchEvent(new KeyboardEvent('keydown',{key:'f',code:'KeyF',bubbles:true}))`)
     assert.equal(await run(`document.querySelector('[title="집중 모드 (F)"]').getAttribute('aria-pressed')`),'false','modal blocks reader shortcuts')
-    for (const [theme,label] of [['dark','다크'],['sepia','세피아'],['light','라이트']]) {
+    for (const [theme,label] of [['dark','심야'],['sepia','황혼'],['light','상아지']]) {
       await run(`Array.from(document.querySelectorAll('[data-slot="toggle-group-item"]')).find(e=>e.textContent===${JSON.stringify(label)}).click()`)
-      await wait(`document.documentElement.dataset.theme===${JSON.stringify(theme)}`)
+      // The theme is the page's paper; the app around it stays dark.
+      await wait(`document.querySelector('.reader-page-canvas').dataset.theme===${JSON.stringify(theme)}`)
+      assert.equal(await run(`document.documentElement.dataset.theme`),'dark')
       assert.equal(await run(`window.api.settings.get().then(s=>s.theme)`),theme)
       await snap('settings-'+theme)
     }
