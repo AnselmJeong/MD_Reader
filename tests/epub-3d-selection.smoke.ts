@@ -13,6 +13,7 @@ import assert from 'node:assert/strict'
 import JSZip from 'jszip'
 
 const fixture = fs.mkdtempSync(path.join(os.tmpdir(), 'md-reader-3d-selection-'))
+app.commandLine.appendSwitch('force-prefers-reduced-motion') // 3D books are shown open at once
 app.setPath('userData', path.join(fixture, 'profile'))
 fs.mkdirSync(path.join(fixture, 'profile'))
 const file = path.join(fixture, 'selection.epub')
@@ -90,13 +91,12 @@ app.whenReady().then(async () => {
     await pause(2500)
     const before = await pageLabel()
 
-    // 1. A drag over the words selects them and opens the menu (no highlight in 3D).
+    // 1. A drag over the words selects them and opens the menu.
     await dragSelect()
     await shot('3d-selection-menu')
     const buttons = await menuButtons()
     console.log('menu:', buttons.join(' | '))
-    assert.ok(buttons.includes('Ask AI') && buttons.some(b => b.includes('코치 카드')) && buttons.includes('Copy'), 'Ask AI, coach card and copy are offered')
-    assert.ok(!buttons.some(b => b.includes('Highlight')), 'no highlight in 3D')
+    assert.ok(buttons.includes('Ask AI') && buttons.some(b => b.includes('코치 카드')) && buttons.includes('Highlight') && buttons.includes('Copy'), 'Ask AI, coach card, highlight and copy are offered')
     const painted = await run(`[...window.__mdReader3dAdapter.selectionByPage.values()].flat().length`)
     assert.ok(painted >= 1, 'the selection is drawn on the page')
 

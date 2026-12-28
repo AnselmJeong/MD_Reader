@@ -13,6 +13,7 @@ import { makePdf, type TestPage } from './helpers/make-pdf'
 import { deckCalls } from './helpers/coach-model-mock'
 
 const fixture = fs.mkdtempSync(path.join(os.tmpdir(), 'md-reader-pdf-coach-'))
+app.commandLine.appendSwitch('force-prefers-reduced-motion') // 3D books are shown open at once
 app.setPath('userData', path.join(fixture, 'profile'))
 fs.mkdirSync(path.join(fixture, 'profile'))
 const file = path.join(fixture, 'flowers.pdf')

@@ -461,8 +461,7 @@
   color: var(--color-on-surface);
 }
 
-.epub-3d-note,
-.epub-3d-toast {
+.epub-3d-note {
   position: absolute;
   top: 12px;
   left: 50%;
@@ -477,11 +476,6 @@
   box-shadow: var(--shadow-sm);
   backdrop-filter: blur(10px);
   pointer-events: none;
-}
-
-.epub-3d-toast {
-  top: 44px;
-  color: var(--color-on-surface);
 }
 
 .epub-reading-stage .epub-return-button {
@@ -667,6 +661,18 @@
 
 .reading-theme-swatch.dark {
   background: oklch(0.205 0.022 56);
+}
+
+.reading-switch {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.reading-switch input {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--reader-accent);
 }
 
 @media (max-width: 760px) {

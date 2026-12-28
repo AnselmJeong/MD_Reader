@@ -22,7 +22,7 @@ const WOOD_TINT: Record<ThemeMode, number> = {
   dark: 0x9a9a9e
 };
 
-const CAST_SHADOW: Record<ThemeMode, number> = { light: 0.62, sepia: 0.62, dark: 0.7 };
+const CAST_SHADOW: Record<ThemeMode, number> = { light: 0.7, sepia: 0.7, dark: 0.75 };
 
 /** A pool of light over the book, falling off toward the edges of the desk. */
 function createDeskGeometry(): THREE.BufferGeometry {
@@ -31,8 +31,8 @@ function createDeskGeometry(): THREE.BufferGeometry {
   const position = geometry.getAttribute('position');
   const colors = new Float32Array(position.count * 3);
   for (let i = 0; i < position.count; i++) {
-    const distance = Math.hypot((position.getX(i) + 0.8) / 1.5, position.getZ(i));
-    colors.fill(1.06 - 0.62 * THREE.MathUtils.smoothstep(distance, 0.6, 5), i * 3, i * 3 + 3);
+    const distance = Math.hypot((position.getX(i) + 1) / 1.5, position.getZ(i) + 0.5);
+    colors.fill(1.12 - 0.62 * THREE.MathUtils.smoothstep(distance, 0.6, 5), i * 3, i * 3 + 3);
   }
   geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   return geometry;
@@ -52,7 +52,7 @@ function createContactTexture(): THREE.CanvasTexture {
 }
 
 /**
- * The wooden desk the book lies on. The wood keeps its own colours (no lights, no tone mapping);
+ * The wooden desk the book lies on. The wood keeps its own colours (no lights);
  * shadows are laid over it: the one the key light casts, and a soft one hugging the book, without
  * which the book seems to float over so dark a ground.
  */
@@ -62,9 +62,9 @@ export class Desk {
   /** Belongs in the book's group, so that it grows with it. */
   public readonly contactShadow: THREE.Mesh;
 
-  private woodMaterial = new THREE.MeshBasicMaterial({ color: WOOD_COLOR, vertexColors: true, toneMapped: false, depthWrite: false });
+  private woodMaterial = new THREE.MeshBasicMaterial({ color: WOOD_COLOR, vertexColors: true, depthWrite: false });
   private castShadowMaterial = new THREE.ShadowMaterial();
-  private contactMaterial = new THREE.MeshBasicMaterial({ map: createContactTexture(), transparent: true, opacity: 0.85, depthWrite: false, toneMapped: false });
+  private contactMaterial = new THREE.MeshBasicMaterial({ map: createContactTexture(), transparent: true, opacity: 0.85, depthWrite: false });
   private wood: THREE.Texture | null = null;
   private theme: ThemeMode = 'light';
   private disposed = false;

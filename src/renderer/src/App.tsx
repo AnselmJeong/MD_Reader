@@ -43,7 +43,7 @@ export default function App() {
   const chatSessionDirty = useChatStore(s => s.sessionDirty)
   const chatIsStreaming = useChatStore(s => s.isStreaming)
 
-  const { fontSize, aiSidebarFontSize, lineHeight, contentWidth, readerFontFamily, setTheme, setFontSize, setAiSidebarFontSize, setLineHeight, setContentWidth, setReaderFontFamily, cycleTheme } = useSettingsStore()
+  const { fontSize, aiSidebarFontSize, lineHeight, contentWidth, readerFontFamily, setTheme, setFontSize, setAiSidebarFontSize, setLineHeight, setContentWidth, setReaderFontFamily, setPageSound, cycleTheme } = useSettingsStore()
   const { showChat, showSettings, showSearch, toggleChat, toggleSettings, toggleToC, setShowSearch, chatWidth, setChatWidth } = useUIStore()
   const atHome = showHome || !activeTab
   const chatContextMeta = useMemo(() => getChatContextMeta(activeTab), [
@@ -111,9 +111,10 @@ export default function App() {
       if (settings?.lineHeight) setLineHeight(settings.lineHeight as number)
       if (settings?.contentWidth) setContentWidth(settings.contentWidth as number)
       if (typeof settings?.readerFontFamily === 'string') setReaderFontFamily(settings.readerFontFamily)
+      if (typeof settings?.pageSound === 'boolean') setPageSound(settings.pageSound)
       if (changes.settings.includes('systemPrompt')) setSystemPrompt(resolveAiSystemPrompt(settings?.systemPrompt), false)
     }).catch(console.error)
-  }), [setAiSidebarFontSize, setContentWidth, setFontSize, setLineHeight, setReaderFontFamily, setRecentFiles, setSystemPrompt, setTheme])
+  }), [setAiSidebarFontSize, setContentWidth, setFontSize, setLineHeight, setPageSound, setReaderFontFamily, setRecentFiles, setSystemPrompt, setTheme])
 
   useEffect(() => {
     if (showSearch && activeTab) setShowHome(false)
@@ -157,6 +158,7 @@ export default function App() {
         if (typeof settings?.readerFontFamily === 'string') {
           setReaderFontFamily(settings.readerFontFamily)
         }
+        if (typeof settings?.pageSound === 'boolean') setPageSound(settings.pageSound)
         setSystemPrompt(resolveAiSystemPrompt(settings?.systemPrompt), false)
         await loadModels(typeof settings?.aiModel === 'string' ? settings.aiModel : undefined)
       } catch (e) {
@@ -173,7 +175,7 @@ export default function App() {
 
     }
     init()
-  }, [setAiSidebarFontSize, setAvailableModels, setContentWidth, setFontSize, setLineHeight, setReaderFontFamily, setRecentFiles, setSelectedModel, setSystemPrompt, setTheme])
+  }, [setAiSidebarFontSize, setAvailableModels, setContentWidth, setFontSize, setLineHeight, setPageSound, setReaderFontFamily, setRecentFiles, setSelectedModel, setSystemPrompt, setTheme])
 
   useEffect(() => {
     void switchChatContext(chatContextMeta, proposedChatContextKey)

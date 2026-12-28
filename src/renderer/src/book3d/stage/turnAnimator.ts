@@ -18,6 +18,16 @@ export interface ActiveTurn {
   isDragging: boolean;
   dragY: number;          // -1 (bottom) .. +1 (top)
   committed: boolean;
+  /** How far the held corner is rolled up (0 to 1). */
+  peel: number;
+  /** One of several leaves that run over while the book opens, on its own clock (seconds). */
+  riffleTime: number | null;
+}
+
+/** A corner that lifts under the pointer, to show that the page can be turned. */
+interface Peek {
+  turn: ActiveTurn;
+  isHeld: boolean;
 }
 
 export interface TurnAnimatorCallbacks {
@@ -25,15 +35,21 @@ export interface TurnAnimatorCallbacks {
   onStaticPagesChanged: (leftPage: number, rightPage: number) => void;
   onRequestTexturesForLeaf: (leaf: DeformableLeaf, frontPage: number, backPage: number) => void;
   onTurnSettled: () => void;
+  /** A leaf came down, on the other side or back where it was. */
+  onLeafLanded: () => void;
 }
 
 const LEAF_POOL_SIZE = 5;
+/** Leaves that run over while the book opens: how long each takes, and how far apart they start. */
+const RIFFLE_TURN_S = 0.46;
+const RIFFLE_GAP_S = 0.07;
 
 export class TurnAnimator {
   public readonly group = new THREE.Group();
   private pool: DeformableLeaf[] = [];
   private activeTurns: ActiveTurn[] = [];
   private nextId = 1;
+  private peek: Peek | null = null;
 
   private totalSpreads = 1;
   private committedSpread = 0; // Spread index after all committed in-flight turns finish
@@ -71,6 +87,7 @@ export class TurnAnimator {
   }
 
   public reset(totalSpreads: number, spreadIndex: number): void {
+    this.dropPeek();
     for (const turn of this.activeTurns) {
       turn.leaf.mesh.visible = false;
     }
@@ -90,6 +107,7 @@ export class TurnAnimator {
 
   private acquireLeaf(): DeformableLeaf | null {
     const busy = new Set(this.activeTurns.map((t) => t.leaf));
+    if (this.peek) busy.add(this.peek.turn.leaf);
     for (const leaf of this.pool) {
       if (!busy.has(leaf)) return leaf;
     }
@@ -101,7 +119,7 @@ export class TurnAnimator {
     let leftSpread = this.landedSpread;
     let rightSpread = this.landedSpread;
 
-    for (const turn of this.activeTurns) {
+    for (const turn of this.peek ? [...this.activeTurns, this.peek.turn] : this.activeTurns) {
       if (turn.direction === 'next') {
         // Right stack has already revealed the destination right page
         rightSpread = Math.max(rightSpread, turn.toSpread);
@@ -112,6 +130,107 @@ export class TurnAnimator {
     }
 
     this.callbacks.onStaticPagesChanged(leftSpread * 2, rightSpread * 2 + 1);
+  }
+
+  /** The leaf for a turn, lying still: the one whose corner is up already, or one from the pool. */
+  private startTurn(direction: TurnDirection, dragY: number): ActiveTurn | null {
+    const peek = this.peek;
+    if (peek?.turn.direction === direction) {
+      this.peek = null;
+      return peek.turn;
+    }
+    this.dropPeek();
+    const leaf = this.acquireLeaf();
+    if (!leaf) return null;
+
+    const fromSpread = this.committedSpread;
+    const toSpread = direction === 'next' ? fromSpread + 1 : fromSpread - 1;
+    const frontPage = direction === 'next' ? fromSpread * 2 + 1 : toSpread * 2 + 1;
+    const backPage = direction === 'next' ? toSpread * 2 : fromSpread * 2;
+    const rest = direction === 'next' ? 0 : 1;
+    leaf.mesh.visible = true;
+    this.callbacks.onRequestTexturesForLeaf(leaf, frontPage, backPage);
+    return {
+      id: this.nextId++,
+      leaf,
+      direction,
+      frontPage,
+      backPage,
+      fromSpread,
+      toSpread,
+      progress: rest,
+      targetProgress: rest,
+      velocity: 0,
+      isDragging: false,
+      dragY: Math.max(-1, Math.min(1, dragY)),
+      committed: false,
+      peel: 0,
+      riffleTime: null
+    };
+  }
+
+  /** Lifts the outer corner of the page that `direction` would turn. */
+  public liftCorner(direction: TurnDirection, isTop: boolean): boolean {
+    if (this.activeTurns.length > 0) return false;
+    const toSpread = this.committedSpread + (direction === 'next' ? 1 : -1);
+    if (toSpread < 0 || toSpread >= this.totalSpreads) return false;
+    const dragY = isTop ? 1 : -1;
+    if (this.peek && (this.peek.turn.direction !== direction || this.peek.turn.dragY !== dragY)) this.dropPeek();
+    if (!this.peek) {
+      const turn = this.startTurn(direction, dragY);
+      if (!turn) return false;
+      this.peek = { turn, isHeld: true };
+      this.notifyStaticPages();
+    }
+    this.peek.isHeld = true;
+    return true;
+  }
+
+  /** Lets a lifted corner sink back. True if there is one. */
+  public releaseCorner(): boolean {
+    if (this.peek) this.peek.isHeld = false;
+    return this.peek !== null;
+  }
+
+  /** Puts a lifted corner down at once. */
+  public dropPeek(): void {
+    if (!this.peek) return;
+    this.peek.turn.leaf.mesh.visible = false;
+    this.peek = null;
+    this.notifyStaticPages();
+  }
+
+  /** The page on top of a side, when that is a leaf with a lifted corner. */
+  public getPeekPage(side: 'left' | 'right'): number | null {
+    if (!this.peek) return null;
+    const { direction, frontPage, backPage } = this.peek.turn;
+    if (side === 'right') return direction === 'next' ? frontPage : null;
+    return direction === 'prev' ? backPage : null;
+  }
+
+  /** Runs leaves over from right to left, after `delay` seconds, as part of the book's opening. */
+  public riffle(count: number, delay: number, front: THREE.Texture, back: THREE.Texture): void {
+    this.finishAllImmediately();
+    for (const [index, leaf] of this.pool.slice(0, count).entries()) {
+      leaf.setTextures(front, back);
+      this.activeTurns.push({
+        id: this.nextId++,
+        leaf,
+        direction: 'next',
+        frontPage: this.committedSpread * 2 + 1,
+        backPage: this.committedSpread * 2,
+        fromSpread: this.committedSpread,
+        toSpread: this.committedSpread,
+        progress: 0,
+        targetProgress: 1,
+        velocity: 0,
+        isDragging: false,
+        dragY: -0.3 - index * 0.1,
+        committed: true,
+        peel: 0,
+        riffleTime: -delay - index * RIFFLE_GAP_S
+      });
+    }
   }
 
   public triggerTurn(direction: TurnDirection, dragY = -0.25): boolean {
@@ -130,36 +249,15 @@ export class TurnAnimator {
       this.finishAllImmediately();
     }
 
-    const leaf = this.acquireLeaf();
-    if (!leaf) return false;
+    const turn = this.startTurn(direction, dragY);
+    if (!turn) return false;
+    turn.progress = direction === 'next' ? Math.max(0.001, turn.progress) : Math.min(0.999, turn.progress);
+    turn.targetProgress = direction === 'next' ? 1.0 : 0.0;
+    turn.velocity = direction === 'next' ? 2.15 : -2.15;
+    turn.committed = true;
 
-    const fromSpread = this.committedSpread;
-    const toSpread = targetSpread;
-
-    const frontPage = direction === 'next' ? fromSpread * 2 + 1 : toSpread * 2 + 1;
-    const backPage = direction === 'next' ? toSpread * 2 : fromSpread * 2;
-
-    const turn: ActiveTurn = {
-      id: this.nextId++,
-      leaf,
-      direction,
-      frontPage,
-      backPage,
-      fromSpread,
-      toSpread,
-      progress: direction === 'next' ? 0.001 : 0.999,
-      targetProgress: direction === 'next' ? 1.0 : 0.0,
-      velocity: direction === 'next' ? 2.15 : -2.15,
-      isDragging: false,
-      dragY,
-      committed: true
-    };
-
-    this.committedSpread = toSpread;
+    this.committedSpread = turn.toSpread;
     this.activeTurns.push(turn);
-    leaf.mesh.visible = true;
-
-    this.callbacks.onRequestTexturesForLeaf(leaf, frontPage, backPage);
     this.notifyStaticPages();
     this.callbacks.onSpreadCommitted(this.committedSpread);
     return true;
@@ -176,34 +274,10 @@ export class TurnAnimator {
       return false;
     }
 
-    const leaf = this.acquireLeaf();
-    if (!leaf) return false;
-
-    const fromSpread = this.committedSpread;
-    const toSpread = targetSpread;
-    const frontPage = direction === 'next' ? fromSpread * 2 + 1 : toSpread * 2 + 1;
-    const backPage = direction === 'next' ? toSpread * 2 : fromSpread * 2;
-
-    const turn: ActiveTurn = {
-      id: this.nextId++,
-      leaf,
-      direction,
-      frontPage,
-      backPage,
-      fromSpread,
-      toSpread,
-      progress: direction === 'next' ? 0.002 : 0.998,
-      targetProgress: direction === 'next' ? 0.0 : 1.0,
-      velocity: 0,
-      isDragging: true,
-      dragY: Math.max(-1, Math.min(1, dragY)),
-      committed: false
-    };
-
+    const turn = this.startTurn(direction, dragY);
+    if (!turn) return false;
+    turn.isDragging = true;
     this.activeTurns.push(turn);
-    leaf.mesh.visible = true;
-
-    this.callbacks.onRequestTexturesForLeaf(leaf, frontPage, backPage);
     this.notifyStaticPages();
     return true;
   }
@@ -252,30 +326,33 @@ export class TurnAnimator {
     this.notifyStaticPages();
   }
 
-  /**
-   * Advances physics for all active leaves (frame-rate independent dt)
-   * and returns analytic turn shadow state for the underlying resting pages.
-   */
+  /** Advances all leaves (frame-rate independent dt). True while any of them is moving. */
   public step(
     dt: number,
     rightProfile: CurvePoint[],
     leftProfile: CurvePoint[],
     curvature: number
-  ): { shadowX: number; shadowIntensity: number; stillActive: boolean } {
-    if (this.activeTurns.length === 0) {
-      return { shadowX: 2.0, shadowIntensity: 0.0, stillActive: false };
-    }
-
+  ): boolean {
     const safeDt = Math.min(0.05, Math.max(0.001, dt));
-    const finished: ActiveTurn[] = [];
+    const isPeeking = this.stepPeek(safeDt, rightProfile, leftProfile, curvature);
+    if (this.activeTurns.length === 0) return isPeeking;
 
-    let strongestLift = 0;
-    let shadowX = 0;
+    const finished: ActiveTurn[] = [];
 
     for (let i = 0; i < this.activeTurns.length; i++) {
       const turn = this.activeTurns[i];
 
-      if (!turn.isDragging) {
+      if (turn.riffleTime !== null) {
+        turn.riffleTime += safeDt;
+        const share = Math.min(1, turn.riffleTime / RIFFLE_TURN_S);
+        turn.leaf.mesh.visible = share > 0;
+        if (share <= 0) continue;
+        turn.progress = share * share * (3 - 2 * share);
+        if (share === 1) {
+          finished.push(turn);
+          continue;
+        }
+      } else if (!turn.isDragging) {
         const diff = turn.targetProgress - turn.progress;
         // Critically damped spring + minimum speed floor so landing feels crisp and weighty
         const springAcc = diff * 34.0 - turn.velocity * 9.2;
@@ -285,6 +362,7 @@ export class TurnAnimator {
           turn.velocity = Math.sign(diff) * minSpeed;
         }
         turn.progress += turn.velocity * safeDt;
+        if (!turn.committed) turn.peel *= Math.exp(-9 * safeDt);
 
         const reached =
           (turn.targetProgress >= 0.5 && turn.progress >= 0.997) ||
@@ -299,22 +377,18 @@ export class TurnAnimator {
       const dirSign: 1 | -1 = turn.direction === 'next' ? 1 : -1;
       // Stack leaves cleanly in depth so multiple rapid turns never z-fight
       const layerOffset = (this.activeTurns.length - i) * 0.0045;
-
-      const projX = turn.leaf.updateDeformation(
+      // A corner that was up unrolls as the whole leaf lifts
+      const travelled = turn.direction === 'next' ? turn.progress : 1 - turn.progress;
+      turn.leaf.updateDeformation(
         turn.progress,
         rightProfile,
         leftProfile,
         curvature,
         dirSign,
         turn.dragY,
-        layerOffset
+        layerOffset,
+        turn.peel * Math.max(0, 1 - travelled / 0.25)
       );
-
-      const lift = Math.sin(turn.progress * Math.PI);
-      if (lift > strongestLift) {
-        strongestLift = lift;
-        shadowX = projX;
-      }
     }
 
     if (finished.length > 0) {
@@ -326,16 +400,31 @@ export class TurnAnimator {
       }
       this.activeTurns = this.activeTurns.filter((t) => !finished.includes(t));
       this.notifyStaticPages();
+      this.callbacks.onLeafLanded();
       if (this.activeTurns.length === 0) {
         this.callbacks.onTurnSettled();
       }
     }
 
-    return {
-      shadowX,
-      shadowIntensity: strongestLift,
-      stillActive: this.activeTurns.length > 0
-    };
+    return isPeeking || this.activeTurns.length > 0;
+  }
+
+  /** Raises or lowers the corner under the pointer. True while it moves. */
+  private stepPeek(dt: number, rightProfile: CurvePoint[], leftProfile: CurvePoint[], curvature: number): boolean {
+    const peek = this.peek;
+    if (!peek) return false;
+    const { turn, isHeld } = peek;
+    const target = isHeld ? 1 : 0;
+    turn.peel += (target - turn.peel) * (1 - Math.exp(-11 * dt));
+    const isMoving = Math.abs(target - turn.peel) > 0.004;
+    if (!isMoving && !isHeld) {
+      this.dropPeek();
+      return false;
+    }
+    turn.leaf.updateDeformation(
+      turn.progress, rightProfile, leftProfile, curvature, turn.direction === 'next' ? 1 : -1, turn.dragY, 0.0045, turn.peel
+    );
+    return isMoving;
   }
 
   public dispose(): void {
@@ -344,5 +433,6 @@ export class TurnAnimator {
     }
     this.pool = [];
     this.activeTurns = [];
+    this.peek = null;
   }
 }

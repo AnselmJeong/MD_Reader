@@ -8,8 +8,6 @@ export interface PaperUniforms {
   uShadowStrength: { value: number };
   uBleedThrough: { value: number };
   uTurnLift: { value: number };
-  uTurnShadowX: { value: number };
-  uTurnShadowIntensity: { value: number };
   uGrainMap: { value: THREE.Texture };
   uIsDark: { value: number };
 }
@@ -105,8 +103,8 @@ export function getClothBumpTexture(): THREE.CanvasTexture {
 
 export function getPageEdgeTexture(): THREE.CanvasTexture {
   if (sharedPageEdgeTexture) return sharedPageEdgeTexture;
-  const w = 64;
-  const h = 256;
+  const w = 256;
+  const h = 1024;
   const canvas = document.createElement('canvas');
   canvas.width = w;
   canvas.height = h;
@@ -122,12 +120,12 @@ export function getPageEdgeTexture(): THREE.CanvasTexture {
     return (seed - 1) / 2147483646;
   };
 
-  for (let y = 0; y < h; y += 2) {
-    // Now and then a deeper gap between gatherings, so the leaves still read at a distance
-    const gap = rand() < 0.16;
-    const shade = Math.floor((gap ? 150 : 205) + rand() * 36);
-    ctx.fillStyle = `rgb(${shade}, ${shade - 3}, ${shade - 9})`;
-    ctx.fillRect(0, y, w, gap ? 2 : 1);
+  for (let y = 0, leaf = 0; y < h; y += 4 + (leaf % 3), leaf++) {
+    // A deeper gap between gatherings, so the leaves still read at a distance
+    const gap = leaf % 14 === 0;
+    const shade = Math.floor((gap ? 135 : 210) + rand() * 45);
+    ctx.fillStyle = `rgb(${shade}, ${Math.round(shade * 0.965)}, ${Math.round(shade * 0.88)})`;
+    ctx.fillRect(0, y, w, gap ? 3 : 1.4 + rand() * 1.6);
   }
 
   const tex = new THREE.CanvasTexture(canvas);
@@ -153,16 +151,15 @@ export function createPaperMaterial(
     uShadowStrength: { value: 0.55 },
     uBleedThrough: { value: 0.0 }, // PRD: disabled by default!
     uTurnLift: { value: 0.0 },
-    uTurnShadowX: { value: 2.0 },
-    uTurnShadowIntensity: { value: 0.0 },
     uGrainMap: { value: getPaperGrainTexture() },
     uIsDark: { value: 0.0 }
   };
 
   const material = new THREE.MeshStandardMaterial({
     color: 0xffffff,
-    roughness: 0.9,
+    roughness: 0.94,
     metalness: 0.0,
+    shadowSide: THREE.DoubleSide,
     side: options.isDoubleSidedLeaf ? THREE.DoubleSide : THREE.FrontSide
   });
 
@@ -193,8 +190,6 @@ export function createPaperMaterial(
         uniform float uShadowStrength;
         uniform float uBleedThrough;
         uniform float uTurnLift;
-        uniform float uTurnShadowX;
-        uniform float uTurnShadowIntensity;
         uniform sampler2D uGrainMap;
         uniform float uIsDark;`
       )
@@ -238,30 +233,39 @@ export function createPaperMaterial(
         float grainSample = texture2D(uGrainMap, vPageUv * vec2(3.6, 5.1)).r - 0.5;
         float pageLuma = dot(pageTex, vec3(0.299, 0.587, 0.114));
         float inkProtection = mix(0.25, 1.0, smoothstep(0.08, 0.55, pageLuma));
-        pageTex += vec3(grainSample * 0.022 * inkProtection);
+        pageTex += vec3(grainSample * 0.06 * inkProtection);
 
         // Spine gutter ambient occlusion & subtle binding crease
         float liftFade = 1.0 - uTurnLift * 0.65;
-        float gutterWide = exp(-spineDist * 11.0) * 0.22;
-        float gutterCrease = exp(-spineDist * 62.0) * 0.20;
+        float gutterWide = exp(-spineDist * 13.0) * 0.42;
+        float gutterCrease = exp(-spineDist * 55.0) * 0.75;
         float outerEdgeShade = smoothstep(0.96, 1.0, spineDist) * 0.04;
         float totalGutterAo = (gutterWide + gutterCrease + outerEdgeShade) * uShadowStrength * liftFade;
         pageTex *= (1.0 - totalGutterAo);
 
-        // Analytic dynamic cast shadow from turning leaves onto underlying resting pages
-        if (uIsDoubleSidedLeaf < 0.5 && uTurnShadowIntensity > 0.001) {
-          float signedX = (uIsLeftResting > 0.5) ? -(1.0 - vPageUv.x) : vPageUv.x;
-          float d = signedX - uTurnShadowX;
-          float castZone = exp(-d * d * 7.5) * 0.24 + smoothstep(-0.35, 0.05, -abs(d)) * 0.08;
-          pageTex *= (1.0 - castZone * uTurnShadowIntensity * uShadowStrength);
-        }
-
         diffuseColor.rgb *= pageTex;`
+      )
+      .replace(
+        '#include <opaque_fragment>',
+        `
+        #if NUM_SPOT_LIGHTS > 0
+        // A turning leaf held against the lamp glows, with the print of its other side showing through
+        if (uIsDoubleSidedLeaf > 0.5) {
+          vec3 toLamp = normalize(spotLights[0].position + vViewPosition);
+          float fromBehind = max(0.0, -dot(normal, toLamp));
+          vec3 reverse = gl_FrontFacing
+            ? texture2D(uBackMap, vec2(1.0 - vPageUv.x, vPageUv.y), 1.6).rgb
+            : texture2D(uFrontMap, vPageUv, 1.6).rgb;
+          float ink = 1.0 - smoothstep(0.05, 0.75, dot(reverse, vec3(0.3, 0.6, 0.1)));
+          outgoingLight += diffuseColor.rgb * vec3(1.0, 0.93, 0.8) * fromBehind * 0.3 * (1.0 - 0.6 * ink * (1.0 - uIsDark));
+        }
+        #endif
+        #include <opaque_fragment>`
       );
   };
 
   material.customProgramCacheKey = () =>
-    `vellum-paper-v1-${options.isDoubleSidedLeaf ? 'leaf' : 'rest'}`;
+    `vellum-paper-v2-${options.isDoubleSidedLeaf ? 'leaf' : 'rest'}`;
 
   return { material, uniforms };
 }

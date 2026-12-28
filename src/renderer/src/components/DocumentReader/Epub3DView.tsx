@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { isReaderInteractionBlocked } from '../../lib/readerInteraction'
 import { normalizeCoachText, type CoachCard } from '../../../../shared/coach'
-import { compactText, EpubAdapter, type TextCaret } from '../../book3d/adapters/epub/epubAdapter'
+import { compactText, EpubAdapter, type TextCaret, type TextRange } from '../../book3d/adapters/epub/epubAdapter'
 import { LOGICAL_PAGE_HEIGHT, LOGICAL_PAGE_WIDTH } from '../../book3d/adapters/epub/epubPaginator'
 import { BookStage } from '../../book3d/stage/bookStage'
 import { GestureController, type TextSelectionGesture } from '../../book3d/ui/gestureController'
 import type { DisplaySettings, ThemeMode, TocItem, TypographySettings } from '../../book3d/types/book'
+import type { EpubAnnotationStyle } from '../../global'
 import { useDocumentStore, type EpubDocumentTab } from '../../store/useDocumentStore'
 import { useSettingsStore } from '../../store/useSettingsStore'
 import { useUIStore } from '../../store/useUIStore'
@@ -16,17 +17,24 @@ import { CoachHoverCard, CoachPendingCard } from './CoachCard'
 import { CoachRail } from './CoachRail'
 import { useCoachCore, type CoachHoverHit } from './hooks/useCoachCore'
 import { useSelectionCard } from './hooks/useSelectionCard'
+import { dressBook, isFirstOpening, openBook, useBookOpening3d } from './hooks/useBookOpening3d'
+import { useEpub3dMarks } from './hooks/useEpub3dMarks'
+import { AnnotationMenu } from './AnnotationMenu'
+import { BookSearchPanel } from './BookSearchPanel'
+import { PenControls, usePen } from './PenControls'
 import { TextSelectionMenu } from './TextSelectionMenu'
 import { ImageDialog } from './EpubImageViewer'
 import type { EpubImage } from './utils/epubImages'
 import { coachQuoteBlock, selectionOccurrence } from './utils/epubCoachMarks'
 import { sourceAnchor } from './utils/epubCommentaryAnchors'
 import { cfiForCompactOffset, chapterTextIndex, compactOffsetOfCfi, mapCompactOffset } from './utils/epub3dPositions'
+import { shouldApplyRedUnderlineShortcut } from './utils/annotationShortcut'
 import { TocPanel } from './TocPanel'
 
 // The 3D view is for relaxed reading: pages turn like a hardcover book and coach cards appear over
-// it. Text can be selected (a drag that starts on the text) for Ask AI, a coach card or a copy;
-// highlighting, notes and search stay in 2D, and switching keeps the reading position.
+// it. Text can be selected (a drag that starts on the text) for Ask AI, a coach card, a highlight or
+// a copy, marked with a highlighter pen, and searched. Notes stay in 2D; switching keeps the
+// reading position.
 
 const DISPLAY: Omit<DisplaySettings, 'theme'> = {
   curvature: 0.65,
@@ -72,18 +80,18 @@ async function waitForFont(family: string, size: number, text = 'Aa가'): Promis
   await Promise.race([load, timeout])
 }
 
-/** The reader's selection, a browser-like blue, a little deeper for the lit page. */
+/** The reader's selection, a browser-like blue. */
 function selectionColor3D(theme: string): string {
   if (theme === 'dark') return '#5b8ff0'
   if (theme === 'sepia') return '#3a6cc0'
   return '#2f6fdc'
 }
 
-/** Same blue-teal family as the 2D coach marks, but deeper: the 3D page is lit and tone-mapped, which washes colours out. */
+/** Same blue-teal family as the 2D coach marks, a little deeper: the dots are small on a tilted page. */
 function coachMarkColor3D(theme: string): string {
   if (theme === 'dark') return 'oklch(0.8 0.13 215)'
-  if (theme === 'sepia') return 'oklch(0.45 0.15 225)'
-  return 'oklch(0.47 0.18 245)'
+  if (theme === 'sepia') return 'oklch(0.48 0.13 220)'
+  return 'oklch(0.5 0.16 240)'
 }
 
 const chapterTextOf = (doc: Document | null) => doc?.body?.textContent?.replace(/[ \t]+/g, ' ') ?? ''
@@ -97,18 +105,15 @@ interface PageInfo {
 
 interface MarkHit { cardId: string; page: number; x: number; y: number; width: number; height: number }
 
-/** Characters [start, end) of one chapter's whitespace-free text (see `EpubAdapter.getSpineTextIndex`). */
-interface TextRange3D { spineIndex: number; start: number; end: number }
-
 /** A finished selection, with what the selection menu and a coach card need. */
-interface Selection3D extends TextRange3D {
+interface Selection3D extends TextRange {
   text: string
   rect: DOMRect
   paragraph: string
   occurrence: number
 }
 
-const sameRange = (a: TextRange3D | null, b: TextRange3D | null) =>
+const sameRange = (a: TextRange | null, b: TextRange | null) =>
   a === b || Boolean(a && b && a.spineIndex === b.spineIndex && a.start === b.start && a.end === b.end)
 
 export function Epub3DView({ tab }: { tab: EpubDocumentTab }) {
@@ -117,7 +122,7 @@ export function Epub3DView({ tab }: { tab: EpubDocumentTab }) {
   const adapterRef = useRef<EpubAdapter | null>(null)
   const initialPageRef = useRef<number | null>(null)
   const { theme, fontSize, lineHeight, readerFontFamily } = useSettingsStore()
-  const { showToC, toggleToC, toggleFocusMode, focusMode, showSearch, setShowSearch, setEpubViewMode } = useUIStore()
+  const { showToC, toggleToC, toggleFocusMode, focusMode, setShowSearch, setEpubViewMode } = useUIStore()
   const { updateEpubContent, updateEpubLocation } = useDocumentStore()
   const coachEnabled = useCoachStore(state => Boolean(state.preferences?.enabled))
 
@@ -128,20 +133,12 @@ export function Epub3DView({ tab }: { tab: EpubDocumentTab }) {
   const [info, setInfo] = useState<PageInfo>({ page: 0, total: 0, spines: [] })
   /** Bumped after every (re)layout: marks and texts are recomputed for the new pages. */
   const [layoutVersion, setLayoutVersion] = useState(0)
-  const [toast, setToast] = useState('')
   const bookBuffer = useMemo(() => base64ToArrayBuffer(tab.epubBase64), [tab.epubBase64])
 
   const typographyRef = useRef(typographyFor(fontSize, lineHeight, readerFontFamily))
   typographyRef.current = typographyFor(fontSize, lineHeight, readerFontFamily)
   const themeRef = useRef<ThemeMode>(theme)
   themeRef.current = theme
-
-  const showToast = useCallback((message: string) => setToast(message), [])
-  useEffect(() => {
-    if (!toast) return
-    const timer = window.setTimeout(() => setToast(''), 3200)
-    return () => window.clearTimeout(timer)
-  }, [toast])
 
   const describePage = useCallback((page: number): PageInfo => {
     const adapter = adapterRef.current
@@ -178,9 +175,11 @@ export function Epub3DView({ tab }: { tab: EpubDocumentTab }) {
     let disposed = false
     setStatus('loading')
     const stage = new BookStage(host, { ...DISPLAY, theme: themeRef.current }, {
-      onPageChanged: (page) => { if (!disposed) setInfo(describePage(page)) }
+      onPageChanged: (page) => { if (!disposed) setInfo(describePage(page)) },
+      startClosed: isFirstOpening(tab.documentHash)
     })
     stageRef.current = stage
+    const cover = dressBook(stage, { filePath: tab.filePath, title: tab.fileName.replace(/\.[^.]+$/, ''), cloth: DISPLAY.bindingColor })
     const gestures = new GestureController(stage, {
       isTapBlocked: (event) => tapBlockedRef.current(event),
       selection: {
@@ -218,6 +217,7 @@ export function Epub3DView({ tab }: { tab: EpubDocumentTab }) {
         initialPageRef.current = page
         fitLayout()
         stage.setDocument(adapter, page)
+        openBook(stage, tab.documentHash, cover)
         setInfo(describePage(stage.getCurrentPageIndex()))
         setLayoutVersion(version => version + 1)
         setStatus('ready')
@@ -240,6 +240,8 @@ export function Epub3DView({ tab }: { tab: EpubDocumentTab }) {
     }
     // The book is opened once per tab; typography and theme changes are applied below.
   }, [bookBuffer]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  useBookOpening3d(() => stageRef.current, () => hostRef.current)
 
   // ─── Theme and typography ───
   useEffect(() => {
@@ -409,6 +411,19 @@ export function Epub3DView({ tab }: { tab: EpubDocumentTab }) {
     if (changed.length) repaint(changed)
   }, [buildMarkEntries, info.spines, layoutVersion, repaint, spineItems, status, theme, visibleHrefs])
 
+  const labelOf = useCallback((spine: number) => toc.find(item => item.spineIndex === spine)?.label ?? spineItems[spine]?.chapterTitle ?? null, [spineItems, toc])
+  const reveal = useCallback((page: number) => {
+    const stage = stageRef.current
+    if (!stage) return
+    const current = stage.getCurrentPageIndex()
+    const isVisible = stage.getLayoutMode() === 'single' ? page === current : Math.floor(page / 2) === Math.floor(current / 2)
+    if (!isVisible) stage.goToPage(page, false)
+  }, [])
+  const { addHighlight, deleteHighlight, highlightAt, setStroke, search } = useEpub3dMarks({
+    tab, adapter, layoutVersion, leftPage, chapterLabelOf: labelOf, repaint, reveal
+  })
+  const pen = usePen(() => stageRef.current, status === 'ready')
+
   // ─── Selection: a drag that starts on the text selects it, as in 2D ───
   /** The caret under a screen point on the open pages (see `EpubAdapter.caretAt`). */
   const caretAt = useCallback((clientX: number, clientY: number, nearest: boolean): TextCaret | null => {
@@ -424,8 +439,8 @@ export function Epub3DView({ tab }: { tab: EpubDocumentTab }) {
   const selectionRef = useRef<Selection3D | null>(null)
   selectionRef.current = selection
   /** What is painted on the pages now (follows the drag before the selection is finished). */
-  const paintedRef = useRef<TextRange3D | null>(null)
-  const paintSelection = useCallback((range: TextRange3D | null) => {
+  const paintedRef = useRef<TextRange | null>(null)
+  const paintSelection = useCallback((range: TextRange | null) => {
     const current = adapterRef.current
     if (!current || sameRange(paintedRef.current, range)) return
     paintedRef.current = range
@@ -439,7 +454,7 @@ export function Epub3DView({ tab }: { tab: EpubDocumentTab }) {
   }, [paintSelection])
 
   /** Screen box around a range on the open pages, for the menu and the coach card. */
-  const rangeClientRect = useCallback((range: TextRange3D): DOMRect | null => {
+  const rangeClientRect = useCallback((range: TextRange): DOMRect | null => {
     const stage = stageRef.current
     const current = adapterRef.current
     if (!stage || !current) return null
@@ -464,7 +479,7 @@ export function Epub3DView({ tab }: { tab: EpubDocumentTab }) {
    * The finished selection: its words as the chapter's own XHTML has them (so spacing is the
    * book's, and the card is placed the way 2D places it), or as printed if the two differ there.
    */
-  const finishSelection = useCallback((range: TextRange3D): Selection3D | null => {
+  const finishSelection = useCallback((range: TextRange): Selection3D | null => {
     const current = adapterRef.current
     const rect = rangeClientRect(range)
     if (!current || !rect || range.end <= range.start) return null
@@ -498,8 +513,24 @@ export function Epub3DView({ tab }: { tab: EpubDocumentTab }) {
 
   // The drag itself: the press point is the anchor, the pointer the other end. Only one chapter is
   // selected: past its end (or start) on the open pages, the selection stops there.
-  const dragRef = useRef<{ anchor: TextCaret; range: TextRange3D | null; frame: number; last: PointerEvent | null } | null>(null)
-  const rangeTo = useCallback((anchor: TextCaret, clientX: number, clientY: number, previous: TextRange3D | null): TextRange3D | null => {
+  const dragRef = useRef<{ anchor: TextCaret; range: TextRange | null; frame: number; last: PointerEvent | null } | null>(null)
+  /** With the pen, a drag inks whole words and is kept when it is lifted, without the menu. */
+  const paintDrag = (range: TextRange | null) => {
+    if (pen.style) setStroke(range && wholeWords(range), pen.style)
+    else paintSelection(range)
+  }
+  const wholeWords = (range: TextRange): TextRange => {
+    const current = adapterRef.current
+    const first = current?.wordAt(range.spineIndex, range.start)
+    const last = current?.wordAt(range.spineIndex, range.end - 1)
+    return { ...range, start: first?.start ?? range.start, end: last?.end ?? range.end }
+  }
+  const inkRange = (range: TextRange, style: EpubAnnotationStyle) => {
+    const finished = finishSelection(range)
+    if (finished) addHighlight(range, finished.text, style)
+    setStroke(null, style)
+  }
+  const rangeTo = useCallback((anchor: TextCaret, clientX: number, clientY: number, previous: TextRange | null): TextRange | null => {
     const current = adapterRef.current
     const focus = caretAt(clientX, clientY, true)
     if (!current || !focus) return previous
@@ -519,6 +550,7 @@ export function Epub3DView({ tab }: { tab: EpubDocumentTab }) {
         drag = { anchor, range: null, frame: 0, last: null }
         dragRef.current = drag
         setSelection(null)
+        setOpenHighlight(null)
         coach.hide()
       }
       drag.last = event
@@ -529,7 +561,7 @@ export function Epub3DView({ tab }: { tab: EpubDocumentTab }) {
         live.frame = 0
         if (!live.last) return
         live.range = rangeTo(live.anchor, live.last.clientX, live.last.clientY, live.range)
-        paintSelection(live.range && live.range.end > live.range.start ? live.range : null)
+        paintDrag(live.range && live.range.end > live.range.start ? live.range : null)
       })
     },
     end: (event) => {
@@ -538,6 +570,11 @@ export function Epub3DView({ tab }: { tab: EpubDocumentTab }) {
       if (!drag) return
       if (drag.frame) cancelAnimationFrame(drag.frame)
       const range = event ? rangeTo(drag.anchor, event.clientX, event.clientY, drag.range) : null
+      if (pen.style) {
+        if (range && range.end > range.start) inkRange(wholeWords(range), pen.style)
+        else setStroke(null, pen.style)
+        return
+      }
       const finished = range && range.end > range.start ? finishSelection(range) : null
       paintSelection(finished)
       setSelection(finished)
@@ -560,11 +597,36 @@ export function Epub3DView({ tab }: { tab: EpubDocumentTab }) {
   const [zoomedImage, setZoomedImage] = useState<EpubImage | null>(null)
   const closeZoomedImage = useCallback(() => setZoomedImage(null), [])
 
-  // A tap with text selected only clears the selection; a tap on an underline opens its card;
-  // a tap on a figure opens it enlarged. Anywhere else on the pages, a tap turns the page.
+  const [openHighlight, setOpenHighlight] = useState<{ cfiRange: string; rect: DOMRect } | null>(null)
+  const openHighlightRef = useRef(openHighlight)
+  openHighlightRef.current = openHighlight
+  const highlightUnder = (event: PointerEvent) => {
+    const pick = stageRef.current?.pickPage(event.clientX, event.clientY)
+    return pick ? highlightAt(pick.pageIndex, pick.u * LOGICAL_PAGE_WIDTH, (1 - pick.v) * LOGICAL_PAGE_HEIGHT) : null
+  }
+
+  // A tap with text selected only clears the selection; a tap on an underline opens its card, one
+  // on a highlight its menu; a tap on a figure opens it enlarged. With the pen in hand a tap marks
+  // a word. Anywhere else on the pages, a tap turns the page.
   tapBlockedRef.current = (event) => {
-    if (selectionRef.current || paintedRef.current) {
+    if (selectionRef.current || paintedRef.current || openHighlightRef.current) {
       clearSelection()
+      setOpenHighlight(null)
+      return true
+    }
+    if (pen.style || hoverHitRef.current(event.clientX, event.clientY) == null) {
+      const highlight = highlightUnder(event)
+      const rect = highlight && rangeClientRect(highlight.range)
+      if (rect) {
+        coach.hide()
+        setOpenHighlight({ cfiRange: highlight.cfiRange, rect })
+        return true
+      }
+    }
+    if (pen.style) {
+      const caret = caretAt(event.clientX, event.clientY, false)
+      const word = caret && adapterRef.current?.wordAt(caret.spineIndex, caret.offset, true)
+      if (word) inkRange(word, pen.style)
       return true
     }
     if (hoverHitRef.current(event.clientX, event.clientY) != null) return true
@@ -580,19 +642,21 @@ export function Epub3DView({ tab }: { tab: EpubDocumentTab }) {
   // The selection belongs to the pages it was made on: turning, relayout and theme changes drop it.
   // (A relayout also clears what the adapter had painted.)
   useEffect(() => { paintedRef.current = null; setSelection(null) }, [layoutVersion])
-  useEffect(() => { clearSelection() }, [info.page, theme]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setOpenHighlight(null) }, [info.page, layoutVersion])
+  useEffect(() => { clearSelection() }, [info.page, pen.style, theme]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // A press anywhere else (the chat, the toolbar) closes the menu, as in 2D.
   useEffect(() => {
-    if (!selection) return
+    if (!selection && !openHighlight) return
     const handlePointerDown = (event: PointerEvent) => {
       const target = event.target as HTMLElement | null
       if (target?.closest('[data-selection-menu="true"]') || target === stageRef.current?.getDomElement()) return
       clearSelection()
+      setOpenHighlight(null)
     }
     document.addEventListener('pointerdown', handlePointerDown, true)
     return () => document.removeEventListener('pointerdown', handlePointerDown, true)
-  }, [clearSelection, selection])
+  }, [clearSelection, openHighlight, selection])
 
   // Hover: the pointer is raycast onto the open pages and compared with the underlines.
   const markAt = useCallback((clientX: number, clientY: number): MarkHit | null => {
@@ -655,7 +719,7 @@ export function Epub3DView({ tab }: { tab: EpubDocumentTab }) {
     }
   }, [caretAt, imageAt, markAt, onMarkHover, status])
 
-  // ─── Keys: page turns only (2D keeps its own shortcuts) ───
+  // ─── Keys ───
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       if (isReaderInteractionBlocked(hostRef.current)) return
@@ -664,8 +728,15 @@ export function Epub3DView({ tab }: { tab: EpubDocumentTab }) {
       const stage = stageRef.current
       if (!stage) return
       const selected = selectionRef.current
-      if (selected && event.key === 'Escape') {
+      if ((selected || openHighlightRef.current) && event.key === 'Escape') {
         event.preventDefault()
+        clearSelection()
+        setOpenHighlight(null)
+        return
+      }
+      if (selected && shouldApplyRedUnderlineShortcut(event)) {
+        event.preventDefault()
+        addHighlight(selected, selected.text, 'red-underline')
         clearSelection()
         return
       }
@@ -676,7 +747,7 @@ export function Epub3DView({ tab }: { tab: EpubDocumentTab }) {
       }
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'f') {
         event.preventDefault()
-        showToast('검색은 2D 보기에서 할 수 있습니다.')
+        setShowSearch(true)
         return
       }
       if (event.metaKey || event.ctrlKey || event.altKey) return
@@ -686,14 +757,7 @@ export function Epub3DView({ tab }: { tab: EpubDocumentTab }) {
     }
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [clearSelection, showToast])
-
-  // Search lives in 2D; a search opened from elsewhere is closed here with a short note.
-  useEffect(() => {
-    if (!showSearch) return
-    setShowSearch(false)
-    showToast('검색은 2D 보기에서 할 수 있습니다.')
-  }, [setShowSearch, showSearch, showToast])
+  }, [addHighlight, clearSelection, setShowSearch])
 
   const goToTocItem = useCallback((item: TocItem) => {
     const current = adapterRef.current
@@ -732,7 +796,7 @@ export function Epub3DView({ tab }: { tab: EpubDocumentTab }) {
 
       <div className="reading-viewport epub-3d-viewport" data-book-status={status}>
         <div ref={hostRef} className="epub-3d-host" aria-label="3D 책" />
-        {status === 'loading' && <div className="epub-3d-status ui-text">3D 책을 준비하는 중…</div>}
+        {status === 'loading' && <div className="epub-3d-note ui-text">3D 책을 준비하는 중…</div>}
         {status === 'error' && (
           <div className="epub-3d-status ui-text">
             <p>3D로 열 수 없는 책입니다.</p>
@@ -743,17 +807,19 @@ export function Epub3DView({ tab }: { tab: EpubDocumentTab }) {
         {status === 'ready' && hasPreciseOnlyContent && (
           <div className="epub-3d-note ui-text">이 장의 표는 2D에서 정확히 보입니다.</div>
         )}
-        {toast && <div className="epub-3d-toast ui-text" role="status">{toast}</div>}
       </div>
 
       <button onClick={() => stageRef.current?.prevPage()} className="epub-page-button epub-page-button-left" title="Previous page">‹</button>
       <button onClick={() => stageRef.current?.nextPage()} className="epub-page-button epub-page-button-right" title="Next page">›</button>
       <div className="epub-view-controls ui-text">
-        <button onClick={() => setEpubViewMode('2d')} title="2D 보기로 돌아가기 (하이라이트, 주석, 검색)">2D로</button>
+        <button onClick={() => setEpubViewMode('2d')} title="2D 보기로 돌아가기 (주석)">2D로</button>
+        <PenControls pen={pen} />
         <button onClick={() => useCoachStore.getState().setIntakeOpen(true)} aria-pressed={coachEnabled} className={coachEnabled ? 'active' : ''} title="독서 코치 설정">코치</button>
       </div>
       <ReadingPaneFooter progress={progress} detail={pageLabel} />
-      <ReadingSensesPanel />
+      <ReadingSensesPanel is3D />
+      {search.open && <BookSearchPanel {...search} placeholder="책 전체에서 찾기" />}
+      {openHighlight && <AnnotationMenu rect={openHighlight.rect} onDelete={() => { deleteHighlight(openHighlight.cfiRange); setOpenHighlight(null) }} />}
 
       {selection && (
         <TextSelectionMenu
@@ -761,6 +827,7 @@ export function Epub3DView({ tab }: { tab: EpubDocumentTab }) {
           rect={selection.rect}
           selectedText={selection.text}
           onClose={clearSelection}
+          onHighlight={style => addHighlight(selection, selection.text, style)}
           onAsk={() => coach.recordMiss(selection.text)}
           onCoachCard={() => {
             const href = spineItems[selection.spineIndex]?.href

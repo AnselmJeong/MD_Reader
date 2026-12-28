@@ -12,6 +12,7 @@ import assert from 'node:assert/strict'
 import JSZip from 'jszip'
 
 const fixture = fs.mkdtempSync(path.join(os.tmpdir(), 'md-reader-3d-math-'))
+app.commandLine.appendSwitch('force-prefers-reduced-motion') // 3D books are shown open at once
 app.setPath('userData', path.join(fixture, 'profile'))
 fs.mkdirSync(path.join(fixture, 'profile'))
 const given = process.argv.slice(2).find((arg) => arg.endsWith('.epub'))

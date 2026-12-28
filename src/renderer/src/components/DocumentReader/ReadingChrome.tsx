@@ -90,19 +90,24 @@ export function ReadingPaneHeader({
   )
 }
 
-/** `pageOnly`: the document's own type cannot be changed (a PDF), only the paper. */
-export function ReadingSensesPanel({ pageOnly = false }: { pageOnly?: boolean } = {}) {
+/**
+ * `pageOnly`: the document's own type cannot be changed (a PDF), only the paper.
+ * `is3D`: the pages turn like those of a book, which can be heard.
+ */
+export function ReadingSensesPanel({ pageOnly = false, is3D = false }: { pageOnly?: boolean; is3D?: boolean } = {}) {
   const {
     theme,
     fontSize,
     lineHeight,
     contentWidth,
     readerFontFamily,
+    pageSound,
     setTheme,
     setFontSize,
     setLineHeight,
     setContentWidth,
-    setReaderFontFamily
+    setReaderFontFamily,
+    setPageSound
   } = useSettingsStore()
   const { showReadingSettings, setShowReadingSettings } = useUIStore()
   const [koreanFonts, setKoreanFonts] = useState<string[]>([])
@@ -258,6 +263,13 @@ export function ReadingSensesPanel({ pageOnly = false }: { pageOnly?: boolean } 
               ))}
             </div>
           </section>
+
+          {is3D && (
+            <label className="reading-setting reading-switch">
+              <strong>책장 넘기는 소리</strong>
+              <input type="checkbox" role="switch" checked={pageSound} onChange={(event) => setPageSound(event.target.checked)} />
+            </label>
+          )}
         </div>
       </aside>
     </>

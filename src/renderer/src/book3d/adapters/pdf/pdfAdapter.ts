@@ -1,20 +1,11 @@
 import type { PdfDocumentObject, PdfEngine } from '@embedpdf/models';
-import type { PdfMark, PdfMarkStyle } from '../../../components/DocumentReader/pdf/usePdfMarks';
+import type { PdfMark } from '../../../components/DocumentReader/pdf/usePdfMarks';
+import { drawFeltMark, drawInkUnderline, inkColor } from '../../core/inkMarks';
 import { LOGICAL_PAGE_WIDTH } from '../epub/epubPaginator';
 import { THEME_PALETTES, type BookDocument, type BookMetadata, type ReadingAnchor, type ThemeMode } from '../../types/book';
 
-// Deeper than on the 2D page: the 3D page is lit and tone-mapped, which washes colours out.
-const MARK_COLORS: Record<PdfMarkStyle, string> = {
-  yellow: '#ffd84d',
-  green: '#9fdc97',
-  blue: '#93c4f5',
-  pink: '#f3a3c9',
-  'red-underline': '#d63f37',
-  selection: '#8db4f2',
-  match: '#ffe58a',
-  'active-match': '#ff9d3c',
-  coach: 'oklch(0.47 0.18 245)' // as on the 3D page of an EPUB
-};
+const SELECTION_COLOR = '#a9c8f7';
+const COACH_COLOR = 'oklch(0.5 0.16 240)'; // as on the 3D page of an EPUB
 /** Page pictures kept so that a changed mark (a selection being dragged) needs no new one: the open pages and one more. */
 const KEPT_RASTERS = 3;
 
@@ -134,9 +125,15 @@ export class PdfAdapter implements BookDocument {
         this.drawCoachMark(ctx, width, x, y, size.width * scaleX, size.height * scaleY);
         continue;
       }
-      const thickness = style === 'red-underline' ? Math.max(1.8, size.height * 0.1) : size.height;
-      ctx.fillStyle = MARK_COLORS[style];
-      ctx.fillRect(x, y + (size.height - thickness) * scaleY, size.width * scaleX, thickness * scaleY);
+      const [w, h] = [size.width * scaleX, size.height * scaleY];
+      if (style === 'selection') {
+        ctx.fillStyle = SELECTION_COLOR;
+        ctx.fillRect(x, y, w, h);
+      } else if (style === 'red-underline') {
+        drawInkUnderline(ctx, x, y + h * 0.95, w, Math.max(1.6 * scaleY, h * 0.08), inkColor(style));
+      } else {
+        drawFeltMark(ctx, x, y, w, h, inkColor(style));
+      }
     }
     ctx.globalCompositeOperation = 'source-over';
   }
@@ -145,7 +142,7 @@ export class PdfAdapter implements BookDocument {
   private drawCoachMark(ctx: CanvasRenderingContext2D, pageWidth: number, x: number, y: number, width: number, height: number): void {
     const unit = pageWidth / LOGICAL_PAGE_WIDTH;
     ctx.save();
-    ctx.fillStyle = ctx.strokeStyle = MARK_COLORS.coach;
+    ctx.fillStyle = ctx.strokeStyle = COACH_COLOR;
     ctx.globalAlpha = 0.13;
     ctx.fillRect(x - unit, y, width + 2 * unit, height);
     ctx.globalAlpha = 1;

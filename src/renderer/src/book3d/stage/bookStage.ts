@@ -1,10 +1,13 @@
 import * as THREE from 'three';
 import type { BookDocument, DisplaySettings, LayoutMode, ThemeMode } from '../types/book';
+import { playCoverLanding, playPageLanding, playPageTurn } from '../core/pageSound';
 import { PageTextureCache } from '../core/textureCache';
 import {
+  BOARD_H,
+  BOARD_W,
   buildPageStackGeometry,
-  createHardcoverGroup,
   createRestingPageGeometry,
+  Hardcover,
   PAGE_H,
   PAGE_W,
   stackBaseEndX,
@@ -12,6 +15,7 @@ import {
   type CurvePoint
 } from './bookGeometry';
 import { Desk } from './desk';
+import { HighlighterPen } from './highlighterPen';
 import { ensureProfileSegments } from './leafMesh';
 import {
   createPaperMaterial,
@@ -19,6 +23,7 @@ import {
   getPageEdgeTexture,
   type PaperMaterialBundle
 } from './paperMaterial';
+import { createHeadbandMaterial, createLiningMaterial, liningColor } from './trim';
 import { TurnAnimator, type TurnDirection } from './turnAnimator';
 
 const ENDPAPER_COLOR: Record<ThemeMode, number> = {
@@ -29,9 +34,31 @@ const ENDPAPER_COLOR: Record<ThemeMode, number> = {
 
 const EDGE_TINT: Record<ThemeMode, number> = {
   light: 0xffffff,
-  sepia: 0xf3e8d0,
+  sepia: 0xf5e6c8,
   dark: 0x555860
 };
+
+const LIGHT: Record<'day' | 'dark', { hemi: number; key: number }> = {
+  day: { hemi: 1.5, key: 2.12 },
+  dark: { hemi: 1.3, key: 1.35 }
+};
+
+/** The book's opening, in seconds: the cover swings over, then leaves run to the page last read. */
+const COVER_S = 0.8;
+const RIFFLE_START_S = 0.42;
+const OPENING_S = 1.25;
+/** How long a page picture or the cover may keep the closed book waiting. */
+const OPENING_WAIT_MS = 1500;
+const MAX_RIFFLE_LEAVES = 5;
+
+interface Opening {
+  /** Seconds since the cover began to move; null while the book lies closed. */
+  time: number | null;
+  hasLanded: boolean;
+}
+
+const prefersReducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+const easeInOut = (t: number) => t * t * (3 - 2 * t);
 
 export interface StageStats {
   fps: number;
@@ -52,9 +79,13 @@ export class BookStage {
   private pageHeight = PAGE_H;
 
   private bookGroup = new THREE.Group();
-  private hardcover: ReturnType<typeof createHardcoverGroup>;
+  private hardcover: Hardcover;
+  /** The front cover and the pages on it: they turn over together when the book opens. */
+  private leftHalf = new THREE.Group();
   private clothMaterial: THREE.MeshStandardMaterial;
   private endpaperMaterial: THREE.MeshStandardMaterial;
+  private liningMaterial: THREE.MeshStandardMaterial;
+  private headbandMaterial: THREE.MeshStandardMaterial;
   private pageEdgeMaterial: THREE.MeshStandardMaterial;
 
   private leftStackMesh: THREE.Mesh;
@@ -71,8 +102,7 @@ export class BookStage {
 
   private turnAnimator: TurnAnimator;
   private desk: Desk;
-  private keyLight: THREE.DirectionalLight;
-  private fillLight: THREE.DirectionalLight;
+  private keyLight: THREE.SpotLight;
   private hemiLight: THREE.HemisphereLight;
 
   private displaySettings: DisplaySettings;
@@ -92,6 +122,11 @@ export class BookStage {
   private currentCamX = 0;
   private zoomResTimer: number | null = null;
 
+  private opening: Opening | null = null;
+  private pen: HighlighterPen | null = null;
+  /** Where the pointer is over the canvas, for the pen; null when it is elsewhere. */
+  private pointer: { x: number; y: number; isDown: boolean } | null = null;
+
   // Render loop & performance tracking
   private rafId: number | null = null;
   private disposed = false;
@@ -109,6 +144,8 @@ export class BookStage {
     callbacks: {
       onPageChanged: (pageIndex: number, totalPages: number) => void;
       onStatsUpdate?: (stats: StageStats) => void;
+      /** The book lies closed until its document is there, then opens (see `open`). */
+      startClosed?: boolean;
     }
   ) {
     this.container = container;
@@ -124,10 +161,10 @@ export class BookStage {
     });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2.5));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.02;
+    // No tone mapping: it would turn the cream of the paper grey.
+    this.renderer.toneMapping = THREE.NoToneMapping;
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.domElement.className = 'stage-canvas';
     this.container.appendChild(this.renderer.domElement);
 
@@ -152,28 +189,22 @@ export class BookStage {
     this.camera.position.set(0, 10.6, 2.55);
     this.camera.lookAt(0, 0.08, 0.02);
 
-    // 3. Studio Lighting (bright, uniform legibility + clear 3D curvature shading + soft desk shadow)
-    this.hemiLight = new THREE.HemisphereLight(0xfffefb, 0xd4cfc4, 1.24);
+    // 3. A reading lamp up on the left, and the soft light of the room
+    this.hemiLight = new THREE.HemisphereLight(0xf3f4fa, 0xd8d0c4, LIGHT.day.hemi);
     this.scene.add(this.hemiLight);
 
-    this.keyLight = new THREE.DirectionalLight(0xfffcf5, 1.52);
-    this.keyLight.position.set(-3.4, 7.6, 3.2);
+    this.keyLight = new THREE.SpotLight(0xfff0d8, LIGHT.day.key, 0, 0.62, 1, 0);
+    this.keyLight.position.set(-3.6, 6.2, -2.6);
+    this.keyLight.target.position.set(0.1, 0, 0.1);
     this.keyLight.castShadow = true;
     this.keyLight.shadow.mapSize.set(2048, 2048);
     this.keyLight.shadow.camera.near = 2;
     this.keyLight.shadow.camera.far = 16;
-    const d = 3.4;
-    this.keyLight.shadow.camera.left = -d;
-    this.keyLight.shadow.camera.right = d;
-    this.keyLight.shadow.camera.top = d;
-    this.keyLight.shadow.camera.bottom = -d;
-    this.keyLight.shadow.bias = -0.0005;
+    this.keyLight.shadow.bias = -0.0008;
+    this.keyLight.shadow.normalBias = 0.02;
     this.keyLight.shadow.radius = 4.5;
-    this.scene.add(this.keyLight);
-
-    this.fillLight = new THREE.DirectionalLight(0xf6f8ff, 0.48);
-    this.fillLight.position.set(3.8, 5.0, -1.6);
-    this.scene.add(this.fillLight);
+    this.keyLight.shadow.intensity = 0.72;
+    this.scene.add(this.keyLight, this.keyLight.target);
 
     // The desk the book lies on, and the book's shadow on it
     this.desk = new Desk(this.renderer.capabilities.getMaxAnisotropy(), () => this.requestRender());
@@ -185,12 +216,14 @@ export class BookStage {
     this.textureCache.setTheme(initialDisplay.theme);
 
     // 5. Hardcover & Page Stacks
+    this.liningMaterial = createLiningMaterial(BOARD_W, BOARD_H);
+    this.headbandMaterial = createHeadbandMaterial();
     this.clothMaterial = new THREE.MeshStandardMaterial({
       color: new THREE.Color(initialDisplay.bindingColor),
       roughness: 0.78,
       metalness: 0.04,
       bumpMap: getClothBumpTexture(),
-      bumpScale: 0.006
+      bumpScale: 0.6
     });
     this.endpaperMaterial = new THREE.MeshStandardMaterial({
       color: ENDPAPER_COLOR[initialDisplay.theme],
@@ -205,13 +238,19 @@ export class BookStage {
       metalness: 0.0
     });
 
-    this.hardcover = createHardcoverGroup(this.clothMaterial, this.endpaperMaterial);
-    this.bookGroup.add(this.hardcover.group);
+    this.hardcover = new Hardcover({
+      cloth: this.clothMaterial,
+      lining: this.liningMaterial,
+      paper: this.endpaperMaterial,
+      headband: this.headbandMaterial
+    });
+    this.leftHalf.add(this.hardcover.front);
+    this.bookGroup.add(this.hardcover.group, this.leftHalf);
 
     this.leftStackMesh = new THREE.Mesh(new THREE.BufferGeometry(), this.pageEdgeMaterial);
     this.leftStackMesh.castShadow = true;
     this.leftStackMesh.receiveShadow = true;
-    this.bookGroup.add(this.leftStackMesh);
+    this.leftHalf.add(this.leftStackMesh);
 
     this.rightStackMesh = new THREE.Mesh(new THREE.BufferGeometry(), this.pageEdgeMaterial);
     this.rightStackMesh.castShadow = true;
@@ -233,7 +272,10 @@ export class BookStage {
 
     this.leftPageMesh = new THREE.Mesh(this.leftPageGeo, this.leftPageBundle.material);
     this.rightPageMesh = new THREE.Mesh(this.rightPageGeo, this.rightPageBundle.material);
-    this.bookGroup.add(this.leftPageMesh);
+    // Lit pages do not cast: they lie on their stacks, which do.
+    this.leftPageMesh.receiveShadow = true;
+    this.rightPageMesh.receiveShadow = true;
+    this.leftHalf.add(this.leftPageMesh);
     this.bookGroup.add(this.rightPageMesh);
 
     // 7. Turn Animator (5-leaf reusable pool)
@@ -244,6 +286,7 @@ export class BookStage {
         }
         this.rebuildBookThickness(newSpread);
         this.textureCache.prefetchRange(newSpread * 2, 4);
+        playPageTurn();
         this.onPageChanged(this.currentPageIndex, this.getTotalPages());
         this.requestRender();
       },
@@ -269,16 +312,30 @@ export class BookStage {
       onTurnSettled: () => {
         this.refreshStaticPageTextures();
         this.requestRender();
+      },
+      onLeafLanded: () => {
+        playPageLanding(this.opening ? 0.4 : 1);
+        if (!this.opening || this.opening.hasLanded) return;
+        this.opening.hasLanded = true;
+        this.refreshStaticPageTextures();
       }
     });
     this.bookGroup.add(this.turnAnimator.group);
 
     this.scene.add(this.bookGroup);
+    if (callbacks.startClosed && !prefersReducedMotion()) this.opening = { time: null, hasLanded: false };
 
     this.applyDisplaySettings(this.displaySettings);
     this.handleResize();
     this.rebuildBookThickness(0);
     this.requestRender();
+
+    const canvas = this.renderer.domElement;
+    canvas.addEventListener('pointermove', this.trackPointer);
+    canvas.addEventListener('pointerdown', this.trackPointer);
+    canvas.addEventListener('pointerup', this.trackPointer);
+    canvas.addEventListener('pointerleave', this.losePointer);
+    canvas.addEventListener('pointercancel', this.losePointer);
   }
 
   public getDomElement(): HTMLCanvasElement {
@@ -306,6 +363,7 @@ export class BookStage {
     // Pages keep their width; the whole book is made as tall as the document's pages are.
     this.pageHeight = PAGE_W / Math.max(0.4, Math.min(2.5, doc.getPageAspectRatio()));
     this.bookGroup.scale.z = this.pageHeight / PAGE_H;
+    this.fitCover();
     this.textureCache.setDocument(doc);
     this.updateTextureResolution();
 
@@ -322,8 +380,145 @@ export class BookStage {
     this.requestRender();
   }
 
+  // ─── The opening: the closed book opens at the page last read ───
+
+  /** The picture on the front cover, seen while the book is closed. */
+  public setCover(picture: ImageBitmap | HTMLCanvasElement): void {
+    const texture = new THREE.CanvasTexture(picture);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    texture.anisotropy = this.renderer.capabilities.getMaxAnisotropy();
+    const { face } = this.hardcover;
+    face.material.map?.dispose();
+    face.material.map = texture;
+    face.material.needsUpdate = true;
+    face.visible = true;
+    this.fitCover();
+    this.requestRender();
+  }
+
+  /** The picture fills the board; what sticks out on its longer side is cut off. */
+  private fitCover(): void {
+    const texture = this.hardcover.face.material.map;
+    if (!texture) return;
+    const shape = texture.image.width / Math.max(1, texture.image.height);
+    const wanted = BOARD_W / (BOARD_H * this.bookGroup.scale.z);
+    texture.repeat.set(Math.min(1, wanted / shape), Math.min(1, shape / wanted));
+    texture.offset.set((1 - texture.repeat.x) / 2, (1 - texture.repeat.y) / 2);
+  }
+
+  /** Opens the closed book once its pages (and its cover, given as `ready`) can be shown. */
+  public async open(ready: Promise<unknown>): Promise<void> {
+    const opening = this.opening;
+    if (!opening) return;
+    const timeout = new Promise((resolve) => window.setTimeout(resolve, OPENING_WAIT_MS));
+    const pages = [this.displayedLeftPage, this.displayedRightPage].map((page) => this.textureCache.getTexture(page));
+    await Promise.race([Promise.allSettled([ready, ...pages]), timeout]);
+    if (this.disposed || this.opening !== opening || opening.time !== null) return;
+    // A moment to see the cover, and for the pictures to reach the graphics card.
+    this.renderer.render(this.scene, this.camera);
+    opening.time = 0;
+    const leaves = Math.min(MAX_RIFFLE_LEAVES, this.turnAnimator.getLogicalSpread());
+    if (leaves > 0) {
+      const blank = this.textureCache.getBlankTexture();
+      this.turnAnimator.riffle(
+        leaves,
+        RIFFLE_START_S,
+        this.textureCache.peekTexture(this.displayedRightPage) ?? blank,
+        this.textureCache.peekTexture(this.displayedLeftPage) ?? blank
+      );
+    } else {
+      opening.hasLanded = true;
+    }
+    playPageTurn(0.6);
+    this.refreshStaticPageTextures();
+    this.requestRender();
+  }
+
+  public isOpening(): boolean {
+    return this.opening !== null;
+  }
+
+  /** Ends the opening at once, with the book open. */
+  public finishOpening(): void {
+    if (!this.opening) return;
+    this.opening = null;
+    this.turnAnimator.reset(this.getTotalSpreads(), this.turnAnimator.getLogicalSpread());
+    this.rebuildBookThickness(this.turnAnimator.getLogicalSpread());
+    this.refreshStaticPageTextures();
+    this.requestRender();
+  }
+
+  private stepOpening(dt: number): void {
+    const opening = this.opening;
+    if (!opening || opening.time === null) return;
+    const before = opening.time;
+    opening.time += dt;
+    if (before < COVER_S && opening.time >= COVER_S) playCoverLanding();
+    if (opening.time >= OPENING_S && !this.turnAnimator.hasActiveTurns()) this.finishOpening();
+    else this.rebuildBookThickness(this.turnAnimator.getLogicalSpread());
+  }
+
+  // ─── Pen and page corners: both follow the pointer ───
+
+  /** Puts a highlighter in the reader's hand, or takes it away (null). */
+  public setPen(color: string | null): void {
+    if (color === null) {
+      if (this.pen) {
+        this.scene.remove(this.pen.group);
+        this.pen.dispose();
+        this.pen = null;
+      }
+      this.renderer.domElement.style.cursor = '';
+    } else {
+      if (!this.pen) {
+        this.pen = new HighlighterPen();
+        this.scene.add(this.pen.group);
+      }
+      this.pen.setColor(color);
+      this.turnAnimator.dropPeek();
+    }
+    this.requestRender();
+  }
+
+  private trackPointer = (event: PointerEvent): void => {
+    this.pointer = { x: event.clientX, y: event.clientY, isDown: (event.buttons & 1) === 1 };
+    if (this.pen) this.requestRender();
+    else if (event.type === 'pointermove' && event.buttons === 0) this.liftCornerAt(event);
+  };
+
+  private losePointer = (): void => {
+    this.pointer = null;
+    const isLifted = this.turnAnimator.releaseCorner();
+    if (this.pen || isLifted) this.requestRender();
+  };
+
+  /** The outer corners of the pages lift under the pointer: a click there turns the page. */
+  private liftCornerAt(event: PointerEvent): void {
+    const pick = event.pointerType !== 'touch' && this.targetZoom <= 1.04 && !prefersReducedMotion() ? this.pickPage(event.clientX, event.clientY) : null;
+    const isLeft = pick !== null && pick.pageIndex % 2 === 0;
+    const fromEdge = pick ? (isLeft ? pick.u : 1 - pick.u) : 1;
+    const isTop = pick !== null && pick.v > 0.5;
+    const fromEnd = pick ? (isTop ? 1 - pick.v : pick.v) : 1;
+    const isCorner = fromEdge < 0.11 && fromEnd < 0.085;
+    const isChanged = isCorner ? this.turnAnimator.liftCorner(isLeft ? 'prev' : 'next', isTop) : this.turnAnimator.releaseCorner();
+    if (isChanged) this.requestRender();
+  }
+
+  /** Keeps the pen on the page under the pointer; beside the pages there is only the pointer. */
+  private stepPen(dt: number): boolean {
+    if (!this.pen) return false;
+    const point = this.pointer && !this.isTurning() ? this.castPointer(this.pointer.x, this.pointer.y)[0]?.point : undefined;
+    this.renderer.domElement.style.cursor = point ? 'none' : '';
+    if (!point) {
+      this.pen.group.visible = false;
+      return false;
+    }
+    return this.pen.follow(point, this.pointer!.isDown, this.zoom, dt);
+  }
+
   public onDocumentRelayout(newPageIndex: number): void {
     if (!this.doc) return;
+    this.finishOpening();
     this.textureCache.invalidateAll();
     const totalPages = this.doc.getPageCount();
     this.currentPageIndex = Math.max(0, Math.min(totalPages - 1, newPageIndex));
@@ -340,6 +535,7 @@ export class BookStage {
 
   public goToPage(pageIndex: number, animate = false): void {
     if (!this.doc) return;
+    this.finishOpening();
     const total = this.doc.getPageCount();
     const clamped = Math.max(0, Math.min(total - 1, pageIndex));
     const currentSpread = this.turnAnimator.getLogicalSpread();
@@ -365,6 +561,7 @@ export class BookStage {
 
   public nextPage(): boolean {
     if (!this.doc) return false;
+    this.finishOpening();
     const total = this.doc.getPageCount();
     if (this.layoutMode === 'single') {
       if (this.currentPageIndex >= total - 1) return false;
@@ -386,6 +583,7 @@ export class BookStage {
 
   public prevPage(): boolean {
     if (!this.doc) return false;
+    this.finishOpening();
     const total = this.doc.getPageCount();
     if (this.layoutMode === 'single') {
       if (this.currentPageIndex <= 0) return false;
@@ -407,7 +605,6 @@ export class BookStage {
 
   public beginDragTurn(direction: TurnDirection, dragY: number): boolean {
     if (this.layoutMode === 'single') {
-      const curSpread = Math.floor(this.currentPageIndex / 2);
       if (direction === 'next' && this.currentPageIndex % 2 === 0 && this.currentPageIndex + 1 < this.getTotalPages()) {
         // Facing right page is already on the same spread; let drag end glide to it
         return false;
@@ -415,7 +612,6 @@ export class BookStage {
       if (direction === 'prev' && this.currentPageIndex % 2 === 1) {
         return false;
       }
-      void curSpread;
     }
     const started = this.turnAnimator.beginDrag(direction, dragY);
     if (started) this.requestRender();
@@ -447,11 +643,27 @@ export class BookStage {
   private raycaster = new THREE.Raycaster();
 
   public isTurning(): boolean {
-    return this.turnAnimator.hasActiveTurns() || this.turnAnimator.isDragging();
+    return this.opening !== null || this.turnAnimator.hasActiveTurns() || this.turnAnimator.isDragging();
   }
 
   public getDisplayedPages(): [number, number] {
-    return [this.displayedLeftPage, this.displayedRightPage];
+    return [this.pageOn('left'), this.pageOn('right')];
+  }
+
+  /** The page seen on a side: a leaf with a lifted corner covers the page that lies under it. */
+  private pageOn(side: 'left' | 'right'): number {
+    return this.turnAnimator.getPeekPage(side) ?? (side === 'left' ? this.displayedLeftPage : this.displayedRightPage);
+  }
+
+  private castPointer(clientX: number, clientY: number): THREE.Intersection[] {
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return [];
+    const ndc = new THREE.Vector2(
+      ((clientX - rect.left) / rect.width) * 2 - 1,
+      -((clientY - rect.top) / rect.height) * 2 + 1
+    );
+    this.raycaster.setFromCamera(ndc, this.camera);
+    return this.raycaster.intersectObjects([this.leftPageMesh, this.rightPageMesh], false);
   }
 
   /** Redraw some pages' textures in place (their content changed, e.g. underlines). */
@@ -462,24 +674,16 @@ export class BookStage {
   /** Which resting page is under a screen point, and where on it (u: 0 left → 1 right, v: 0 bottom → 1 top). */
   public pickPage(clientX: number, clientY: number): { pageIndex: number; u: number; v: number } | null {
     if (!this.doc || this.isTurning()) return null;
-    const rect = this.renderer.domElement.getBoundingClientRect();
-    if (rect.width <= 0 || rect.height <= 0) return null;
-    const ndc = new THREE.Vector2(
-      ((clientX - rect.left) / rect.width) * 2 - 1,
-      -((clientY - rect.top) / rect.height) * 2 + 1
-    );
-    this.raycaster.setFromCamera(ndc, this.camera);
-    const hits = this.raycaster.intersectObjects([this.leftPageMesh, this.rightPageMesh], false);
-    const hit = hits[0];
+    const hit = this.castPointer(clientX, clientY)[0];
     if (!hit?.uv) return null;
-    const pageIndex = hit.object === this.leftPageMesh ? this.displayedLeftPage : this.displayedRightPage;
+    const pageIndex = this.pageOn(hit.object === this.leftPageMesh ? 'left' : 'right');
     if (pageIndex < 0 || pageIndex >= this.doc.getPageCount()) return null;
     return { pageIndex, u: hit.uv.x, v: hit.uv.y };
   }
 
   /** Screen point (client coordinates) of a spot on a resting page. */
   public pagePointToClient(pageIndex: number, u: number, v: number): { x: number; y: number } | null {
-    const mesh = pageIndex === this.displayedLeftPage ? this.leftPageMesh : pageIndex === this.displayedRightPage ? this.rightPageMesh : null;
+    const mesh = pageIndex === this.pageOn('left') ? this.leftPageMesh : pageIndex === this.pageOn('right') ? this.rightPageMesh : null;
     if (!mesh) return null;
     const pos = mesh.geometry.getAttribute('position') as THREE.BufferAttribute;
     const segZ = 20;
@@ -516,6 +720,7 @@ export class BookStage {
   }
 
   public setZoom(newZoom: number): void {
+    this.turnAnimator.dropPeek();
     this.targetZoom = Math.max(0.85, Math.min(2.4, newZoom));
     if (this.targetZoom <= 1.02) {
       this.targetPanX = 0;
@@ -551,9 +756,11 @@ export class BookStage {
 
     const isDark = settings.theme === 'dark';
     const room = settings.surroundings ?? settings.theme;
-    const isDarkRoom = room === 'dark';
-    this.hemiLight.intensity = isDarkRoom ? 1.12 : 1.24;
-    this.keyLight.intensity = isDarkRoom ? 1.08 : 1.52;
+    const light = LIGHT[room === 'dark' ? 'dark' : 'day'];
+    this.hemiLight.intensity = light.hemi;
+    this.keyLight.intensity = light.key;
+    this.liningMaterial.color.copy(liningColor(this.clothMaterial.color, room));
+    this.headbandMaterial.color.setScalar(room === 'dark' ? 0.55 : 1);
     this.desk.setTheme(room);
 
     // Paper shader uniforms across resting pages & all pool leaves
@@ -570,6 +777,7 @@ export class BookStage {
     }
 
     if (prevTheme !== settings.theme) {
+      this.turnAnimator.dropPeek();
       this.textureCache.setTheme(settings.theme);
       this.refreshStaticPageTextures();
     } else if (!prevBleed && settings.bleedThrough) {
@@ -589,28 +797,44 @@ export class BookStage {
     const totalSpreads = Math.max(1, Math.ceil(totalPages / 2));
     // Block thickness follows the page count, up to about 400 pages (thicker would tilt the text too much)
     const totalThickness = Math.min(0.6, 0.14 + totalPages * 0.0012);
-    const progress = totalSpreads <= 1 ? 0.5 : spreadIndex / (totalSpreads - 1);
+    let progress = totalSpreads <= 1 ? 0.5 : spreadIndex / (totalSpreads - 1);
+
+    // While the book opens, the leaves still lie on the right side and run over to the left.
+    let openness = 1;
+    let closing = 0;
+    if (this.opening) {
+      const time = this.opening.time ?? 0;
+      openness = easeInOut(Math.min(1, time / COVER_S));
+      closing = Math.PI * (1 - openness);
+      progress *= easeInOut(THREE.MathUtils.clamp((time - RIFFLE_START_S) / (OPENING_S - RIFFLE_START_S), 0, 1));
+    }
 
     // Match reference image: early pages -> thin left stack, thick right stack
     const minStack = 0.024;
     const hLeft = minStack + (totalThickness - minStack) * progress;
     const hRight = minStack + (totalThickness - minStack) * (1 - progress);
 
-    this.leftProfile = ensureProfileSegments('left', hLeft, this.displaySettings.curvature);
-    this.rightProfile = ensureProfileSegments('right', hRight, this.displaySettings.curvature);
+    this.leftProfile = ensureProfileSegments('left', hLeft, this.displaySettings.curvature, openness);
+    this.rightProfile = ensureProfileSegments('right', hRight, this.displaySettings.curvature, openness);
 
     updateRestingPageGeometry(this.leftPageGeo, 'left', this.leftProfile, 20);
     updateRestingPageGeometry(this.rightPageGeo, 'right', this.rightProfile, 20);
 
-    const newLeftStack = buildPageStackGeometry('left', this.leftProfile);
+    const newLeftStack = buildPageStackGeometry('left', this.leftProfile, openness);
     this.leftStackMesh.geometry.dispose();
     this.leftStackMesh.geometry = newLeftStack;
 
-    const newRightStack = buildPageStackGeometry('right', this.rightProfile);
+    const newRightStack = buildPageStackGeometry('right', this.rightProfile, openness);
     this.rightStackMesh.geometry.dispose();
     this.rightStackMesh.geometry = newRightStack;
 
-    const [left, right] = this.hardcover.updateSpreadWidth(stackBaseEndX(this.leftProfile), stackBaseEndX(this.rightProfile));
+    // Closed, the left half lies upside down on the right one: it turns about the middle of the block.
+    const pivotY = (hLeft + hRight) / 2;
+    this.leftHalf.rotation.z = -closing;
+    this.leftHalf.position.set(-pivotY * Math.sin(closing), pivotY - pivotY * Math.cos(closing), 0);
+    const [left, right] = this.hardcover.fit(
+      stackBaseEndX(this.leftProfile, openness), stackBaseEndX(this.rightProfile, openness), pivotY, closing, openness
+    );
     this.desk.setBookEdges(left, right);
   }
 
@@ -623,7 +847,7 @@ export class BookStage {
       void this.textureCache.getTexture(pageIdx).then((tex) => {
         // Guard against stale async arrival
         if (
-          (bundle === this.leftPageBundle && this.displayedLeftPage === pageIdx) ||
+          (bundle === this.leftPageBundle && this.displayedLeftPage === pageIdx && !(this.opening && !this.opening.hasLanded)) ||
           (bundle === this.rightPageBundle && this.displayedRightPage === pageIdx)
         ) {
           bundle.uniforms.uFrontMap.value = tex;
@@ -643,7 +867,9 @@ export class BookStage {
       }
     };
 
-    applyPage(this.leftPageBundle, this.displayedLeftPage, this.displayedLeftPage - 1);
+    // Until the leaves have run over, the left side of an opening book has nothing to read.
+    const isLeftPending = this.opening !== null && !this.opening.hasLanded;
+    applyPage(this.leftPageBundle, isLeftPending ? -1 : this.displayedLeftPage, this.displayedLeftPage - 1);
     applyPage(this.rightPageBundle, this.displayedRightPage, this.displayedRightPage + 1);
   }
 
@@ -683,6 +909,12 @@ export class BookStage {
   public handleResize(): void {
     const width = Math.max(1, this.container.clientWidth);
     const height = Math.max(1, this.container.clientHeight);
+    const size = this.renderer.getSize(new THREE.Vector2());
+    if (size.x !== width || size.y !== height) {
+      this.turnAnimator.dropPeek();
+      // Pages may be drawn anew at another size: those on leaves in flight would go blank.
+      if (this.opening?.time != null) this.finishOpening();
+    }
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2.5));
     this.renderer.setSize(width, height, false);
     this.camera.aspect = width / height;
@@ -730,18 +962,14 @@ export class BookStage {
       this.fpsFrames = 0;
     }
 
-    // 1. Step deformable leaves
-    const turnState = this.turnAnimator.step(
+    // 1. Step the opening and the deformable leaves
+    this.stepOpening(dt);
+    const isTurning = this.turnAnimator.step(
       dt,
       this.rightProfile,
       this.leftProfile,
       this.displaySettings.curvature
     );
-
-    this.leftPageBundle.uniforms.uTurnShadowX.value = turnState.shadowX;
-    this.leftPageBundle.uniforms.uTurnShadowIntensity.value = turnState.shadowIntensity;
-    this.rightPageBundle.uniforms.uTurnShadowX.value = turnState.shadowX;
-    this.rightPageBundle.uniforms.uTurnShadowIntensity.value = turnState.shadowIntensity;
 
     // 2. Smooth camera framing / zoom / pan damping
     const damp = 1 - Math.exp(-12 * dt);
@@ -777,6 +1005,12 @@ export class BookStage {
       lookZ + Math.sin(tiltRad) * dist
     );
     this.camera.lookAt(lookX, 0.12, lookZ);
+    this.camera.updateMatrixWorld();
+
+    // A closed book lies in the middle of what is seen, and moves over as it opens
+    const closed = this.opening ? 1 - easeInOut(Math.min(1, (this.opening.time ?? 0) / COVER_S)) : 0;
+    this.bookGroup.position.x = (this.currentCamX - PAGE_W / 2) * closed;
+    const isPenMoving = this.stepPen(dt);
 
     // 3. Render
     this.renderer.render(this.scene, this.camera);
@@ -795,7 +1029,8 @@ export class BookStage {
     }
 
     // On-Demand Render Loop: sleep completely when settled to save GPU/battery
-    if (turnState.stillActive || cameraMoving || this.needsRender) {
+    const isOpening = this.opening !== null && this.opening.time !== null;
+    if (isTurning || isOpening || isPenMoving || cameraMoving || this.needsRender) {
       this.rafId = requestAnimationFrame(this.tick);
     }
   };
@@ -806,6 +1041,12 @@ export class BookStage {
     if (this.zoomResTimer !== null) window.clearTimeout(this.zoomResTimer);
     this.turnAnimator.dispose();
     this.desk.dispose();
+    this.pen?.dispose();
+    this.hardcover.dispose();
+    for (const material of [this.liningMaterial, this.headbandMaterial]) {
+      material.map?.dispose();
+      material.dispose();
+    }
     this.textureCache.dispose();
     this.leftPageGeo.dispose();
     this.rightPageGeo.dispose();
