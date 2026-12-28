@@ -17,9 +17,9 @@ const CONTACT_REACH = 0.6;
 const WOOD_COLOR = 0x4b3f34;
 
 const WOOD_TINT: Record<ThemeMode, number> = {
-  light: 0xffffff,
-  sepia: 0xfff3e2,
-  dark: 0x9a9a9e
+  light: 0xe6d3c0,
+  sepia: 0xe6cfb6,
+  dark: 0xa39a90
 };
 
 const CAST_SHADOW: Record<ThemeMode, number> = { light: 0.7, sepia: 0.7, dark: 0.75 };
@@ -32,7 +32,8 @@ function createDeskGeometry(): THREE.BufferGeometry {
   const colors = new Float32Array(position.count * 3);
   for (let i = 0; i < position.count; i++) {
     const distance = Math.hypot((position.getX(i) + 1) / 1.5, position.getZ(i) + 0.5);
-    colors.fill(1.12 - 0.62 * THREE.MathUtils.smoothstep(distance, 0.6, 5), i * 3, i * 3 + 3);
+    // Dark at the rim, where the desk meets the dark of the app around it.
+    colors.fill(1.04 - 0.84 * THREE.MathUtils.smoothstep(distance, 0.55, 3), i * 3, i * 3 + 3);
   }
   geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   return geometry;
@@ -67,6 +68,7 @@ export class Desk {
   private contactMaterial = new THREE.MeshBasicMaterial({ map: createContactTexture(), transparent: true, opacity: 0.85, depthWrite: false });
   private wood: THREE.Texture | null = null;
   private theme: ThemeMode = 'light';
+  private light = 1;
   private disposed = false;
 
   constructor(maxAnisotropy: number, onReady: () => void) {
@@ -104,7 +106,14 @@ export class Desk {
     this.theme = theme;
     this.woodMaterial.color.setHex(WOOD_TINT[theme]);
     if (!this.wood) this.woodMaterial.color.multiply(new THREE.Color(WOOD_COLOR));
+    this.woodMaterial.color.multiplyScalar(this.light);
     this.castShadowMaterial.opacity = CAST_SHADOW[theme];
+  }
+
+  /** How brightly the desk is lit, 1 being the reading lamp's light. */
+  public setLight(light: number): void {
+    this.light = light;
+    this.setTheme(this.theme);
   }
 
   /** The outer edges of the open covers. */

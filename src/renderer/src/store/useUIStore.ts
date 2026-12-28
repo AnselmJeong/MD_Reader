@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
+import type { ShelfOrder } from '../../../shared/bookshelf'
 import { defaultReaderLayout, restoreReaderLayout, type ReaderLayout, type EpubSpreadMode, type EpubViewMode, type PdfLayout, type PdfViewMode } from '../../../shared/reader-layout'
 
 interface UIState extends ReaderLayout {
@@ -25,6 +26,8 @@ interface UIState extends ReaderLayout {
   setPdfLayout: (layout: PdfLayout) => void
   setPdfTwoPages: (twoPages: boolean) => void
   setShelfScale: (scale: number) => void
+  setShelfOrder: (order: ShelfOrder) => void
+  toggleLamp: () => void
 }
 
 export const useUIStore = create<UIState>()(persist((set) => ({
@@ -56,12 +59,14 @@ export const useUIStore = create<UIState>()(persist((set) => ({
   setPdfViewMode: (mode) => set({ pdfViewMode: mode }),
   setPdfLayout: (layout) => set({ pdfLayout: layout }),
   setPdfTwoPages: (twoPages) => set({ pdfTwoPages: twoPages }),
-  setShelfScale: (scale) => set({ shelfScale: scale })
+  setShelfScale: (scale) => set({ shelfScale: scale }),
+  setShelfOrder: (order) => set({ shelfOrder: order }),
+  toggleLamp: () => set((s) => ({ lampOn: !s.lampOn }))
 }), {
   name: 'md-reader-layout',
   version: 1,
-  partialize: ({ chatWidth, showChat, showToC, focusMode, epubSpreadMode, epubViewMode, pdfViewMode, pdfLayout, pdfTwoPages, shelfScale }) => ({
-    chatWidth, showChat, showToC, focusMode, epubSpreadMode, epubViewMode, pdfViewMode, pdfLayout, pdfTwoPages, shelfScale
+  partialize: ({ chatWidth, showChat, showToC, focusMode, epubSpreadMode, epubViewMode, pdfViewMode, pdfLayout, pdfTwoPages, shelfScale, shelfOrder, lampOn }) => ({
+    chatWidth, showChat, showToC, focusMode, epubSpreadMode, epubViewMode, pdfViewMode, pdfLayout, pdfTwoPages, shelfScale, shelfOrder, lampOn
   }),
   merge: (saved, current) => ({ ...current, ...restoreReaderLayout(saved) })
 }))

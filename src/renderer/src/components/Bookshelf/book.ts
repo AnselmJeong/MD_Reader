@@ -13,6 +13,8 @@ export interface LibraryBook {
   customCover: boolean
   status: FileStatus
   size: BookSize
+  /** About how many printed pages (null: not known). */
+  pages: number | null
   colors: SpineColors
 }
 
@@ -61,6 +63,7 @@ export function toLibraryBook(path: string, info: CoverInfo | undefined, status:
     cover: info?.cover ?? null,
     customCover: Boolean(info?.customCover),
     status: status ?? 'ok',
+    pages: info?.pages ?? null,
     size: bookSize(path, info?.pages, look?.aspect),
     colors: look?.colors ?? colorsFromHue(coverHue(path))
   }

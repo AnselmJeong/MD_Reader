@@ -29,19 +29,25 @@ import { TurnAnimator, type TurnDirection } from './turnAnimator';
 const ENDPAPER_COLOR: Record<ThemeMode, number> = {
   light: 0xf4f1ea,
   sepia: 0xeee5d0,
-  dark: 0x1e2024
+  dark: 0x221d18
 };
 
 const EDGE_TINT: Record<ThemeMode, number> = {
   light: 0xffffff,
   sepia: 0xf5e6c8,
-  dark: 0x555860
+  dark: 0x615646
 };
 
 const LIGHT: Record<'day' | 'dark', { hemi: number; key: number }> = {
   day: { hemi: 1.5, key: 2.12 },
-  dark: { hemi: 1.3, key: 1.35 }
+  dark: { hemi: 1.6, key: 1.95 }
 };
+
+/** What is left of each light when the reading lamp is off: enough to read by, but it is evening. */
+const LAMP_OFF = { day: { hemi: 0.72, key: 0.24, desk: 0.42 }, dark: { hemi: 0.95, key: 0.4, desk: 0.42 } };
+const LAMP_S = 0.45;
+/** The room's light beside the lamp's, and the warmer one the eye settles on without it. */
+const ROOM_COLOR = { lit: new THREE.Color(0xf3f4fa), unlit: new THREE.Color(0xffe6c6) };
 
 /** The book's opening, in seconds: the cover swings over, then leaves run to the page last read. */
 const COVER_S = 0.8;
@@ -104,6 +110,8 @@ export class BookStage {
   private desk: Desk;
   private keyLight: THREE.SpotLight;
   private hemiLight: THREE.HemisphereLight;
+  /** 1 with the reading lamp on, 0 with it off, and between while it changes. */
+  private lampLevel: number;
 
   private displaySettings: DisplaySettings;
   private layoutMode: LayoutMode = 'spread';
@@ -150,6 +158,7 @@ export class BookStage {
   ) {
     this.container = container;
     this.displaySettings = { ...initialDisplay };
+    this.lampLevel = initialDisplay.lampOn ? 1 : 0;
     this.onPageChanged = callbacks.onPageChanged;
     this.onStatsUpdate = callbacks.onStatsUpdate;
 
@@ -190,7 +199,7 @@ export class BookStage {
     this.camera.lookAt(0, 0.08, 0.02);
 
     // 3. A reading lamp up on the left, and the soft light of the room
-    this.hemiLight = new THREE.HemisphereLight(0xf3f4fa, 0xd8d0c4, LIGHT.day.hemi);
+    this.hemiLight = new THREE.HemisphereLight(ROOM_COLOR.lit, 0xd8d0c4, LIGHT.day.hemi);
     this.scene.add(this.hemiLight);
 
     this.keyLight = new THREE.SpotLight(0xfff0d8, LIGHT.day.key, 0, 0.62, 1, 0);
@@ -756,12 +765,11 @@ export class BookStage {
 
     const isDark = settings.theme === 'dark';
     const room = settings.surroundings ?? settings.theme;
-    const light = LIGHT[room === 'dark' ? 'dark' : 'day'];
-    this.hemiLight.intensity = light.hemi;
-    this.keyLight.intensity = light.key;
     this.liningMaterial.color.copy(liningColor(this.clothMaterial.color, room));
     this.headbandMaterial.color.setScalar(room === 'dark' ? 0.55 : 1);
     this.desk.setTheme(room);
+    if (prefersReducedMotion()) this.lampLevel = settings.lampOn ? 1 : 0;
+    this.applyLight();
 
     // Paper shader uniforms across resting pages & all pool leaves
     const bleedVal = settings.bleedThrough ? settings.bleedStrength : 0.0;
@@ -790,6 +798,27 @@ export class BookStage {
     }
 
     this.requestRender();
+  }
+
+  private applyLight(): void {
+    const room = (this.displaySettings.surroundings ?? this.displaySettings.theme) === 'dark' ? 'dark' : 'day';
+    const light = LIGHT[room];
+    const unlit = LAMP_OFF[room];
+    const level = easeInOut(this.lampLevel);
+    this.hemiLight.intensity = light.hemi * THREE.MathUtils.lerp(unlit.hemi, 1, level);
+    this.hemiLight.color.lerpColors(ROOM_COLOR.unlit, ROOM_COLOR.lit, level);
+    this.keyLight.intensity = light.key * THREE.MathUtils.lerp(unlit.key, 1, level);
+    this.desk.setLight(THREE.MathUtils.lerp(unlit.desk, 1, level));
+  }
+
+  /** Brings the lamp up or down; true while it is changing. */
+  private stepLamp(dt: number): boolean {
+    const target = this.displaySettings.lampOn ? 1 : 0;
+    if (this.lampLevel === target) return false;
+    const step = dt / LAMP_S;
+    this.lampLevel = target ? Math.min(1, this.lampLevel + step) : Math.max(0, this.lampLevel - step);
+    this.applyLight();
+    return this.lampLevel !== target;
   }
 
   private rebuildBookThickness(spreadIndex: number): void {
@@ -1011,6 +1040,7 @@ export class BookStage {
     const closed = this.opening ? 1 - easeInOut(Math.min(1, (this.opening.time ?? 0) / COVER_S)) : 0;
     this.bookGroup.position.x = (this.currentCamX - PAGE_W / 2) * closed;
     const isPenMoving = this.stepPen(dt);
+    const isLampChanging = this.stepLamp(dt);
 
     // 3. Render
     this.renderer.render(this.scene, this.camera);
@@ -1030,7 +1060,7 @@ export class BookStage {
 
     // On-Demand Render Loop: sleep completely when settled to save GPU/battery
     const isOpening = this.opening !== null && this.opening.time !== null;
-    if (isTurning || isOpening || isPenMoving || cameraMoving || this.needsRender) {
+    if (isTurning || isOpening || isPenMoving || isLampChanging || cameraMoving || this.needsRender) {
       this.rafId = requestAnimationFrame(this.tick);
     }
   };

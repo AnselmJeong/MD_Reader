@@ -12,7 +12,7 @@ import { SubscriptionAccounts } from './SubscriptionAccounts'
 import { SyncSettings } from './SyncSettings'
 import { modelLabel } from '../../../shared/subscription'
 import { useState, useEffect } from 'react'
-import { useSettingsStore } from '../store/useSettingsStore'
+import { PAPERS, useSettingsStore } from '../store/useSettingsStore'
 import { useChatStore } from '../store/useChatStore'
 import { filterSubscriptionModels } from '../utils/subscription-model-filter'
 import type { AgentMemoryStatus, AiProviderStatus } from '../global'
@@ -193,8 +193,8 @@ export function SettingsModal({ onClose }: SettingsModalProps) {
           <section id="settings-appearance" className="settings-section">
             <Frame className="settings-frame"><FrameHeader><FrameTitle>읽기 환경</FrameTitle></FrameHeader><FramePanel>
               <FieldGroup>
-                <Field><FieldLabel>테마</FieldLabel><ToggleGroup type="single" value={theme} onValueChange={value => { if (value) setTheme(value as typeof theme) }} aria-label="테마">
-                  <ToggleGroupItem value="light">라이트</ToggleGroupItem><ToggleGroupItem value="sepia">세피아</ToggleGroupItem><ToggleGroupItem value="dark">다크</ToggleGroupItem>
+                <Field><FieldLabel>종이 색</FieldLabel><ToggleGroup type="single" value={theme} onValueChange={value => { if (value) setTheme(value as typeof theme) }} aria-label="종이 색">
+                  {PAPERS.map(([value, label]) => <ToggleGroupItem key={value} value={value}>{label}</ToggleGroupItem>)}
                 </ToggleGroup></Field>
                 <Field><FieldLabel htmlFor="reader-font">본문 글꼴</FieldLabel><select id="reader-font" value={readerFontFamily} onChange={e => setReaderFontFamily(e.target.value)}><option value="">기본 글꼴</option>{readerFontFamily && !fonts.includes(readerFontFamily) && <option value={readerFontFamily}>{readerFontFamily}</option>}{fonts.map(font => <option key={font}>{font}</option>)}</select>{fontError && <FieldDescription>{fontError}</FieldDescription>}</Field>
                 <SettingRange id="font-size" label="본문 크기" value={fontSize} min={14} max={22} onChange={setFontSize} unit="px" />

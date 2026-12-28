@@ -42,7 +42,7 @@ export function LinkTooltip({ url, title, rect, tooltipRef }: LinkTooltipProps) 
           <span className="mt-1 block text-[10px] text-on-surface-muted">Open in browser ↗</span>
         </a>
       ) : <span className="break-words">{title}</span>}
-      {error && <p role="alert" className="mt-1 text-red-500">{error}</p>}
+      {error && <p role="alert" className="mt-1 text-destructive">{error}</p>}
     </div>,
     document.body
   )

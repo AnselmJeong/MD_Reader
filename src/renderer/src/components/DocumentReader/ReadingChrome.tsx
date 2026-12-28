@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { useSettingsStore } from '../../store/useSettingsStore'
+import { PAPERS, useSettingsStore } from '../../store/useSettingsStore'
 import { useUIStore } from '../../store/useUIStore'
 
 type ReaderIconName = 'contents' | 'focus' | 'sliders' | 'close'
@@ -244,12 +244,8 @@ export function ReadingSensesPanel({ pageOnly = false, is3D = false }: { pageOnl
 
           <section className="reading-setting">
             <span><strong>판면</strong><output>종이와 잉크</output></span>
-            <div className="reading-theme-options" role="group" aria-label="읽기 테마">
-              {([
-                ['light', '상아지'],
-                ['sepia', '황혼'],
-                ['dark', '심야']
-              ] as const).map(([value, label]) => (
+            <div className="reading-theme-options" role="group" aria-label="종이 색">
+              {PAPERS.map(([value, label]) => (
                 <button
                   key={value}
                   type="button"

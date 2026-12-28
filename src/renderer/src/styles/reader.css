@@ -1,6 +1,8 @@
 /* Immersive reading pane */
 
-.reading-stage {
+/* Twice: the page has a theme of its own (its paper), so the names must be worked out anew there. */
+.reading-stage,
+.reader-page-canvas {
   --reader-shell: var(--paper-2);
   --reader-shell-raised: var(--featured);
   --reader-paper: var(--paper);
@@ -10,6 +12,9 @@
   --reader-focus-quote-ink: var(--accent);
   --reader-line: var(--hair-2);
   --reader-accent: var(--accent);
+}
+
+.reading-stage {
   --reader-page-width: 70%;
   --reader-spread-width: 85%;
   position: relative;
@@ -150,6 +155,43 @@
   padding: 16px 22px 0;
 }
 
+/* Flat pages lie on the same desk as the 3D book, in the same pool of light. */
+.reading-viewport:not(.epub-3d-viewport),
+.pdf-surface {
+  position: relative;
+  isolation: isolate;
+  background: url('../book3d/assets/desk-wood.webp') 50% 0 / 1100px;
+}
+
+.reading-viewport:not(.epub-3d-viewport)::before,
+.pdf-surface::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  background: radial-gradient(ellipse 72% 90% at 50% 34%, #0000 20%, #120d09b8 78%, #120d09e0), #1a0f0640;
+  box-shadow: inset 0 0 0 100vmax #0b080600;
+  transition: box-shadow 500ms ease;
+}
+
+.pdf-page {
+  transition: filter 500ms ease;
+}
+
+/* Evening: the lamp is off, and the paper is a warm grey that is still easy to read. */
+[data-lamp='off'] .reading-viewport::before,
+[data-lamp='off'] .pdf-surface::before {
+  box-shadow: inset 0 0 0 100vmax #0b080694;
+}
+
+[data-lamp='off'] :is(.reader-page-canvas:not([data-theme='dark']), .pdf-page) {
+  filter: brightness(.74) sepia(.3);
+}
+
+[data-lamp='off'] .reader-page-canvas[data-theme='dark'] {
+  filter: brightness(.9);
+}
+
 .reader-page-canvas {
   width: min(100%, var(--reader-page-width));
   height: 100%;
@@ -161,10 +203,12 @@
   border-bottom: 0;
   border-radius: 14px 14px 0 0;
   background: var(--reader-paper);
+  color: var(--reader-ink);
   box-shadow:
-    0 2px 8px oklch(0.2 0.025 55 / 0.06),
-    0 26px 68px oklch(0.2 0.025 55 / 0.11);
+    0 2px 6px #0006,
+    0 18px 44px #0000008c;
   transition:
+    filter 500ms ease,
     width 240ms cubic-bezier(0.2, 0, 0, 1),
     background 180ms ease,
     border-color 180ms ease,
@@ -173,11 +217,6 @@
 
 .reader-page-canvas:focus {
   outline: 0;
-}
-
-[data-theme='dark'] .reader-page-canvas {
-  border-color: var(--reader-line);
-  box-shadow: 0 12px 40px #00000020;
 }
 
 .reader-page-inner.document-body {
@@ -371,7 +410,7 @@
   position: absolute;
   inset: 54px auto 46px 0;
   z-index: 26;
-  box-shadow: 18px 0 48px oklch(0.2 0.025 55 / 0.12);
+  box-shadow: 18px 0 48px #0000006b;
 }
 
 .reading-toc-panel > div {
@@ -501,7 +540,7 @@
   border-left: 1px solid var(--reader-line);
   background: var(--reader-shell-raised);
   color: var(--reader-ink);
-  box-shadow: -24px 0 64px oklch(0.2 0.025 55 / 0.16);
+  box-shadow: -24px 0 64px #00000080;
   animation: reading-panel-enter 220ms cubic-bezier(0.2, 0, 0, 1);
 }
 
@@ -764,7 +803,7 @@
   background: var(--reader-paper); color: var(--reader-ink); font: 13px/1.6 system-ui;
   overflow-wrap: anywhere;
 }
-.commentary-status [role=alert], .commentary-editor [role=alert] { color: #b23e31; }
+.commentary-status [role=alert], .commentary-editor [role=alert] { color: var(--destructive); }
 .commentary-list {
   position: absolute; z-index: 40; inset: 98px 20px 56px auto; width: min(360px, 90%);
   padding: 18px; overflow: auto; background: var(--reader-paper); border: 1px solid var(--reader-line);
@@ -906,8 +945,8 @@
 
 /* PDF, 2D: the pages scroll above a row of controls, so nothing covers the print. */
 .pdf-reading-stage { --pdf-paper: #fff; }
-[data-theme='sepia'] .pdf-reading-stage { --pdf-paper: #f4ecd8; }
-[data-theme='dark'] .pdf-reading-stage { --pdf-paper: #dedbd3; }
+[data-paper='sepia'].pdf-reading-stage { --pdf-paper: #f4ecd8; }
+[data-paper='dark'].pdf-reading-stage { --pdf-paper: #dedbd3; }
 
 .pdf-reading-viewport { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .pdf-surface { position: relative; flex: 1; min-height: 0; overflow: hidden; }
@@ -917,7 +956,7 @@
 .pdf-continuous-content { position: relative; margin: 0 auto; }
 .pdf-continuous-pages { display: flex; min-width: fit-content; flex-direction: column; align-items: center; }
 .pdf-continuous-item { display: flex; justify-content: center; }
-.pdf-page { position: absolute; box-shadow: var(--shadow-sm); }
+.pdf-page { position: absolute; box-shadow: 0 2px 6px #0006, 0 14px 32px #0007; }
 .pdf-sheet { background: var(--pdf-paper); isolation: isolate; }
 .pdf-page-tiles { position: absolute; inset: 0; overflow: hidden; pointer-events: none; user-select: none; }
 /* White in the PDF takes the paper's colour. */

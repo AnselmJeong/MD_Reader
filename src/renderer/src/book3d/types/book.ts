@@ -17,6 +17,8 @@ export interface DisplaySettings {
   theme: ThemeMode;
   /** The room around the book and its light, when not the pages' theme. */
   surroundings?: ThemeMode;
+  /** Whether the reading lamp is on. Without it only the soft light of the room is left. */
+  lampOn: boolean;
   curvature: number;        // 0.0 ~ 1.0 (default 0.65)
   shadowStrength: number;   // 0.0 ~ 1.0 (default 0.55)
   bleedThrough: boolean;    // default false (PRD core requirement)
@@ -82,14 +84,14 @@ export const THEME_PALETTES: Record<ThemeMode, PageRenderTheme> = {
     boxAccent: '#a08a5c'
   },
   dark: {
-    paperBg: '#232428',
-    inkColor: '#dcd9d0',
-    mutedColor: '#8d8a82',
-    ruleColor: '#3a3c42',
+    paperBg: '#26211b',
+    inkColor: '#e2d9c9',
+    mutedColor: '#978b7b',
+    ruleColor: '#443a30',
     quoteBg: 'rgba(255, 255, 255, 0.04)',
-    boxBg: '#2c2e35',
-    boxBorder: '#3d4049',
-    boxAccent: '#7f8ac0'
+    boxBg: '#312a22',
+    boxBorder: '#4a3f33',
+    boxAccent: '#c29a5f'
   }
 };
 

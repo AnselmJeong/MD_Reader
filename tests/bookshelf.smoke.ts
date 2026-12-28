@@ -102,6 +102,35 @@ app.whenReady().then(async () => {
     assert.equal(await run(`JSON.parse(localStorage.getItem('md-reader-layout')).state.shelfScale`), 1.2)
     await size(0.8)
 
+    // The lamp lights the shelf; the switch beside the settings is the same one, and it is remembered.
+    const glow = () => run(`getComputedStyle(${card(books[8])}.querySelector('.book-open')).filter`)
+    assert.equal(await run(`document.documentElement.dataset.lamp`), 'on')
+    await run(`document.querySelector('.shelf-lamp').click()`); await pause(700)
+    assert.equal(await run(`document.documentElement.dataset.lamp`), 'off')
+    assert.match(await glow(), /brightness\(0\.44\)/)
+    assert.equal(await run(`JSON.parse(localStorage.getItem('md-reader-layout')).state.lampOn`), false)
+    await shot('lamp-off')
+    await run(`document.querySelector('.rail-lamp').click()`); await pause(700)
+    assert.equal(await glow(), 'none')
+
+    // Other orders keep every book, say on the plates what stands where, and are remembered.
+    const order = async (name: string) => {
+      await run(`[...document.querySelectorAll('.shelf-order button')].find(b => b.textContent === ${JSON.stringify(name)}).click()`)
+      await pause(150)
+      assert.equal(await run(`document.querySelectorAll('.book-card').length`), files.length, name)
+      assert.ok(await run(`[...document.querySelectorAll('.shelf-books')].every(s => s.scrollWidth <= s.clientWidth + 1)`), 'the shelf is whole by ' + name)
+      await shot('by-' + name)
+      return run(`[...document.querySelectorAll('.shelf-plate')].map(p => p.textContent)`) as Promise<string[]>
+    }
+    assert.match((await order('길이'))[0], /^\d+ – \d+쪽$/)
+    assert.match((await order('색'))[0], /^주황 – /)
+    await order('저자')
+    const titled = await order('제목')
+    assert.match(titled[0], /^ㄷ/)
+    assert.equal(await run(`JSON.parse(localStorage.getItem('md-reader-layout')).state.shelfOrder`), 'title')
+    await order('최근')
+    assert.deepEqual(await run(`[...document.querySelectorAll('.shelf:first-of-type .book-card')].map(c => c.dataset.path)`), files.slice(0, facing))
+
     // A book that has its own description.
     await pick(books[1])
     await wait(`document.querySelector('.detail-about').textContent === '프루스트를 삶과 죽음의 작가로 읽는다.둘째 문단.'`, 'description')
@@ -175,11 +204,10 @@ app.whenReady().then(async () => {
     await run(`(() => { const e = document.querySelector('[aria-label="서가 검색"]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(e, 'landy'); e.dispatchEvent(new Event('input', { bubbles: true })) })()`)
     await wait(`document.querySelectorAll('.book-card').length === 2`, 'search by author')
     await run(`(() => { const e = document.querySelector('[aria-label="서가 검색"]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(e, ''); e.dispatchEvent(new Event('input', { bubbles: true })) })()`)
-    await run(`document.documentElement.dataset.theme = 'dark'`)
     for (const width of [1200, 900, 700]) {
       win.setSize(width, 900); await pause(300)
       assert.ok(await run(`(() => { const w = document.querySelector('.home-workspace'); return w.scrollWidth <= w.clientWidth + 1 && [...document.querySelectorAll('.shelf-books')].every(s => s.scrollWidth <= s.clientWidth + 1) })()`), 'nothing sticks out at ' + width)
-      if (width === 900) await shot('narrow-dark')
+      if (width === 900) await shot('narrow')
     }
     console.log('Bookshelf smoke passed')
     app.exit(0)

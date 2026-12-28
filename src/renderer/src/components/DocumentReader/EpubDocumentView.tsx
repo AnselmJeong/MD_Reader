@@ -607,7 +607,7 @@ export function EpubDocumentView({ tab }: EpubDocumentViewProps) {
   }, [resizeRenditionToSurface])
 
   const applyTheme = useCallback((rendition: Rendition) => {
-    const readerSurface = viewerRef.current?.closest('.reading-stage') ?? document.documentElement
+    const readerSurface = viewerRef.current?.closest('.reader-page-canvas') ?? document.documentElement
     const styles = window.getComputedStyle(readerSurface)
     const foreground = styles.getPropertyValue('--reader-ink').trim()
       || styles.getPropertyValue('--color-on-surface').trim()
@@ -1478,6 +1478,7 @@ export function EpubDocumentView({ tab }: EpubDocumentViewProps) {
       <div className="reading-viewport epub-reading-viewport">
         <article
           ref={readerPageRef}
+          data-theme={theme}
           className={`reader-page-canvas epub-reader-page epub-reader-page-${spreadMode}`}
           style={{ width: `${pageWidthPercentage}%` }}
           tabIndex={-1}

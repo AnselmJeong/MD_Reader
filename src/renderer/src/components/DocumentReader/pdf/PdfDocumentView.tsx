@@ -11,6 +11,7 @@ import { TilingLayer, TilingPluginPackage } from '@embedpdf/plugin-tiling/react'
 import { ViewportPluginPackage } from '@embedpdf/plugin-viewport/react'
 import { useZoom, ZoomPluginPackage } from '@embedpdf/plugin-zoom/react'
 import type { PdfDocumentTab } from '../../../store/useDocumentStore'
+import { useSettingsStore } from '../../../store/useSettingsStore'
 import { useUIStore } from '../../../store/useUIStore'
 import { isReaderInteractionBlocked } from '../../../lib/readerInteraction'
 import { ReadingPaneFooter, ReadingPaneHeader, ReadingSensesPanel } from '../ReadingChrome'
@@ -106,6 +107,7 @@ function PdfReader({ tab, documentId, registry }: { tab: PdfDocumentTab; documen
     showToC, toggleToC, focusMode, toggleFocusMode,
     pdfLayout, setPdfLayout, pdfTwoPages, setPdfTwoPages, setPdfViewMode
   } = useUIStore()
+  const paper = useSettingsStore(state => state.theme)
   const { provides: scroll, state: scrollState } = useScroll(documentId)
   const { provides: zoom, state: zoomState } = useZoom(documentId)
   const { provides: spread, spreadMode } = useSpread(documentId)
@@ -327,7 +329,7 @@ function PdfReader({ tab, documentId, registry }: { tab: PdfDocumentTab; documen
   )
 
   return (
-    <div ref={stageRef} className={`reading-stage pdf-reading-stage ${focusMode ? 'focus-mode' : ''}`}>
+    <div ref={stageRef} data-paper={paper} className={`reading-stage pdf-reading-stage ${focusMode ? 'focus-mode' : ''}`}>
       <ReadingPaneHeader label={section?.label ?? pdfTitle(tab.fileName)} progress={progress} showToC={showToC} onToggleFocusMode={toggleFocusMode} onToggleToC={toggleToC} />
       {showToC && <PdfToc outline={outline} current={section} onNavigate={goTo} onClose={toggleToC} />}
 

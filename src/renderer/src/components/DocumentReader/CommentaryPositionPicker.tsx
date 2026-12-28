@@ -27,7 +27,7 @@ export function CommentaryPositionPicker({ sections, candidate, onChoose, onConf
   useEffect(() => { panel.current?.focus({ preventScroll: true }) }, [])
   useEffect(() => {
     // Attributes and a head stylesheet do not change source text or body element indices.
-    const accent = getComputedStyle(panel.current!).getPropertyValue('--reader-accent').trim() || '#936846'
+    const accent = getComputedStyle(document.querySelector('.reader-page-canvas') ?? panel.current!).getPropertyValue('--reader-accent').trim() || '#936846'
     const cleanups = sections.map(({ contents, chapterHref }) => {
       const doc = contents.document
       const attribute = 'data-mdr-commentary-position'

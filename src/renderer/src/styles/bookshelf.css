@@ -1,17 +1,56 @@
 /* The home screen's bookcase, lit from the upper left: highlights sit left of the middle, shadows fall to the right and down. Sizes of books and their places come from shared/bookshelf.ts. */
-.home-heading h1 small { margin-left: 8px; font-size: 13px; font-weight: 500; letter-spacing: 0; color: var(--mute); }
+.home-heading h1 { font: 500 clamp(25px, 2.4vw, 32px)/1.3 Newsreader, 'Noto Serif KR', serif; letter-spacing: -.02em; }
+.home-heading h1 small { margin-left: 8px; font-family: Inter, 'Noto Sans KR', sans-serif; font-size: 12.5px; font-weight: 500; letter-spacing: 0; color: var(--mute); }
 .shelf-size { display: flex; align-items: center; gap: 7px; color: var(--mute); }
 .shelf-size svg { width: 12px; height: 12px; flex: none; }
 .shelf-size svg:last-child { width: 18px; height: 18px; }
 .shelf-size input { width: 92px; height: 20px; accent-color: var(--accent); cursor: pointer; }
-.home-drop-hint { display: flex; align-items: center; gap: 7px; margin-top: 5px; font-size: 12px; color: var(--mute); word-break: keep-all; }
+.home-open, .library .recent-search { height: 34px; border-radius: 999px; }
+.home-open { padding-inline: 14px 16px !important; }
+.library .recent-search { width: 190px; max-width: none; padding: 0 14px; background: var(--secondary); }
+.library .recent-search:focus-within { box-shadow: 0 0 0 1px var(--accent); }
+.library .recent-search input { border: 0; padding: 0; color: var(--ink); }
+.library .recent-search input::placeholder { color: var(--mute); }
+.shelf-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 22px; margin-top: -8px; }
+.shelf-order { display: flex; align-items: center; gap: 2px; font-size: 13px; color: var(--mute); }
+.shelf-order > span { margin-right: 8px; font-size: 12px; }
+.shelf-order button { position: relative; padding: 5px 10px 10px; border-radius: 6px; transition: color 160ms; }
+.shelf-order button:hover, .shelf-order button[aria-pressed='true'] { color: var(--ink); }
+/* A small light under the order in use. */
+.shelf-order button::after { content: ''; position: absolute; left: 50%; bottom: 3px; width: 4px; height: 4px; translate: -50% 0; border-radius: 50%; background: #ffd48a; box-shadow: 0 0 7px 2px #ffb84d99; opacity: 0; scale: 0; transition: opacity 260ms, scale 260ms; }
+.shelf-order button[aria-pressed='true']::after { opacity: 1; scale: 1; }
+.shelf-size { margin-left: auto; }
+.home-drop-hint { display: flex; align-items: center; gap: 7px; font-size: 12px; color: var(--mute); word-break: keep-all; }
 .home-drop-hint svg { width: 13px; height: 13px; flex: none; }
 .recent-search svg { width: 15px; height: 15px; flex-shrink: 0; }
 
 .bookcase { --wood: url('../assets/shelf-wood.webp'); position: relative; padding: 16px 14px 0; border-radius: 6px; background: linear-gradient(#ffffff14, #0000 14px), var(--wood) 0 0 / 700px; box-shadow: 0 1px 0 #ffffff26 inset, 0 22px 44px -18px #1a100a80, 0 4px 10px #1a100a40; }
 /* The same light over wood, books and ornaments. */
 .bookcase::after { content: ''; position: absolute; inset: 0; z-index: 3; pointer-events: none; border-radius: inherit; background: radial-gradient(ellipse 85% 100% at 10% 0, #ffe9c42e, #ffe9c40d 45%, #0000 70%), linear-gradient(125deg, #0000 45%, #0d060347); }
-[data-theme='dark'] .bookcase { filter: brightness(.86); }
+/* The case stands against a dark wall that catches some of its light. */
+.library .home-workspace { background: radial-gradient(ellipse 75% 62% at 46% 42%, #3b2b1cb3, #2a1f1666 48%, #0000 78%), var(--paper-2); }
+.bookcase { isolation: isolate; }
+/* Without the lamp each thing is dimmed by itself, so that the book under the pointer can stay bright. */
+.bookcase, .shelf-board { transition: box-shadow 600ms ease; }
+[data-lamp='off'] .bookcase, [data-lamp='off'] .shelf-board { box-shadow: inset 0 0 0 100vmax #0b0806a8; }
+[data-lamp='off'] .shelf-books { box-shadow: inset 0 0 0 100vmax #0b0806c4; }
+[data-lamp='off'] :is(.book-open, .shelf-ornament, .shelf-plate, .shelf-lamp) { filter: brightness(.44) saturate(.88); }
+:is(.shelf-ornament, .shelf-plate, .shelf-lamp) { transition: filter 600ms; }
+[data-lamp='off'] .library .home-workspace { background: var(--paper-2); }
+/* A thin light under the top of every shelf. */
+.shelf-books::before { content: ''; position: absolute; z-index: 0; inset: 0; pointer-events: none; background: linear-gradient(#ffe2b0, #ffd9a000) 0 0 / 100% 2px no-repeat, radial-gradient(ellipse 60% 100% at 50% 0, #ffd9a03d, #ffd9a014 45%, #0000 75%); }
+.shelf:first-of-type .shelf-books:has(.shelf-lamp)::after { content: ''; position: absolute; z-index: 3; left: -14px; bottom: -24px; width: min(640px, 100% + 14px); height: 348px; pointer-events: none; background: radial-gradient(circle 440px at 86px 252px, #ffc9736b, #ffb95a26 34%, #0000 70%); mix-blend-mode: screen; transition: opacity 600ms; }
+[data-lamp='off'] .shelf-books::before, [data-lamp='off'] .shelf-books::after { opacity: 0 !important; }
+.shelf-books::before { transition: opacity 600ms; }
+[data-moving] .book-card { z-index: 2; pointer-events: none; }
+
+.shelf-lamp { position: relative; z-index: 4; flex: none; width: 96px; height: 122px; margin-right: 32px; border-radius: 48px; outline: none; }
+.shelf-lamp svg { display: block; overflow: visible; }
+.shelf-lamp-lit { filter: drop-shadow(0 0 16px #ffcf86) drop-shadow(0 0 44px #ffb04d99); transition: opacity 500ms; }
+[data-lamp='off'] .shelf-lamp-lit { opacity: 0; }
+.shelf-lamp:hover svg { filter: brightness(1.05); }
+[data-lamp='off'] .shelf-lamp:hover { filter: brightness(.8); }
+.shelf-lamp:focus-visible { outline: 2px solid #f4d58c; outline-offset: 4px; }
 .shelf-books { position: relative; display: flex; align-items: flex-end; height: 324px; padding: 0 22px; background: linear-gradient(#000000a8, #00000030 34%, #0000004d 78%, #0000008c), linear-gradient(90deg, #000000b8, #0000 58px calc(100% - 14px), #00000040), var(--wood) 180px 90px / 900px; background-blend-mode: multiply; box-shadow: inset 0 0 0 100vmax #1a0f0a66; }
 .shelf-board { position: relative; z-index: 1; height: 24px; margin: 0 -14px; padding: 0 14px; background: linear-gradient(#ffffff2e, #ffffff0a 3px, #0000 60%, #0006), var(--wood) 60px 300px / 700px; box-shadow: 0 10px 14px -4px #0009; }
 .shelf:last-child .shelf-board { border-radius: 0 0 6px 6px; box-shadow: none; }
@@ -42,6 +81,7 @@
 .book-card[data-out] .book-open > *, .book-card[data-out] .book-open::after { visibility: hidden; }
 .book-card[data-out] .book-open { transform: none; filter: none; border-radius: 3px; }
 .book-card[data-out]:hover .book-open, .book-card[data-out] .book-open:focus-visible { transform: none; background: #ffe9c414; box-shadow: inset 0 0 0 1px #ffe9c440; }
+[data-lamp='off'] .book-card:not([data-out]):hover .book-open, [data-lamp='off'] .book-card:not([data-out]) .book-open:focus-visible { filter: brightness(.95); }
 .book-open:focus-visible .book-cover, .book-open:focus-visible .spine-face { outline: 2px solid #f4d58c; outline-offset: 2px; }
 .book-card[data-drop-target] .book-open { outline: 2px dashed #f4d58c; outline-offset: 3px; }
 .book-card:not([data-status='ok']) .book-cover, .book-card:not([data-status='ok']) .spine-face, .detail-book-cover:not([data-status='ok']) { filter: grayscale(.8) brightness(.6); }
@@ -54,7 +94,7 @@
 .book-cover .book-cover-placeholder > span { display: none; }
 .book-card .book-cover { box-shadow: 2px 0 0 -0.5px #e9dfc8, 3px 1px 0 -0.5px #a99b7d, 12px 7px 15px #000000b8, 3px 3px 5px #00000099; }
 /* The one being read keeps its ribbon. */
-.shelf:first-of-type .book-card:first-child .book-open::after { content: ''; position: absolute; top: -2px; right: 9px; width: 9px; height: 46px; background: linear-gradient(90deg, #8e1420, #c92a38 40%, #951722); clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 86%, 0 100%); filter: drop-shadow(0 1px 1px #0006); }
+[data-order='recent'] .shelf:first-of-type .book-card:nth-child(1 of .book-card) .book-open::after { content: ''; position: absolute; top: -2px; right: 9px; width: 9px; height: 46px; background: linear-gradient(90deg, #8e1420, #c92a38 40%, #951722); clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 86%, 0 100%); filter: drop-shadow(0 1px 1px #0006); }
 
 .spine-face { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: space-between; overflow: hidden; padding: 18px 0 14px; border-radius: 3px 3px 1px 1px; color: var(--spine-fg); background: var(--spine-bg); box-shadow: 3px 0 7px #0000008c, 0 2px 3px #0009; }
 /* A rounded back: light a little left of the middle, dark toward both joints. */
@@ -78,7 +118,7 @@
 /* ─── The book taken off the shelf, in the sidebar ─── */
 .library { height: 100%; display: flex; min-width: 0; }
 .library .home-workspace { flex: 1; min-width: 0; padding: clamp(20px, 2.4vw, 34px); gap: 22px; }
-.book-panel { position: relative; flex-shrink: 0; height: 100%; border-left: 1px solid var(--hair); background: var(--paper); }
+.book-panel { position: relative; flex-shrink: 0; height: 100%; border-left: 1px solid var(--hair); background: radial-gradient(ellipse 120% 340px at 50% 90px, #4a35205c, #0000), var(--paper); }
 .book-panel-resize { position: absolute; z-index: 2; left: -3px; top: 0; width: 6px; height: 100%; cursor: col-resize; }
 .book-panel-resize:hover { background: var(--hair-3); }
 .book-detail { height: 100%; overflow: hidden auto; padding: 38px 26px 28px; }
@@ -105,11 +145,10 @@
 .detail-status { display: grid; grid-template-columns: 18px 1fr; gap: 2px 6px; align-items: center; }
 .detail-status svg { width: 15px; height: 15px; }
 .detail-status small { grid-column: 2; font-size: 11px; color: var(--mute); word-break: break-all; }
-.detail-error { margin: 6px 0; font-size: 12px; color: #c0392b; }
-[data-theme='dark'] .detail-error { color: #f0897c; }
+.detail-error { margin: 6px 0; font-size: 12px; color: var(--destructive); }
 .detail-foot { margin-top: 18px; }
 .detail-progress > div { height: 3px; border-radius: 3px; background: var(--hair-2); overflow: hidden; }
-.detail-progress i { display: block; height: 100%; min-width: 3px; background: var(--ink); }
+.detail-progress i { display: block; height: 100%; min-width: 3px; background: var(--accent); }
 .detail-progress p { display: flex; justify-content: space-between; gap: 14px; margin: 7px 0 13px; font-size: 11.5px; color: var(--mute); }
 .detail-progress span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .detail-progress time { flex: none; }

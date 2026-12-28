@@ -1,5 +1,5 @@
 import { useDocumentStore } from '../store/useDocumentStore'
-import { useSettingsStore } from '../store/useSettingsStore'
+import { PAPERS, useSettingsStore } from '../store/useSettingsStore'
 
 export function StatusBar() {
   const { fileName, kind, wordCount, readingTime, isDirty, activeTab } = useDocumentStore()
@@ -31,7 +31,7 @@ export function StatusBar() {
       <div className="flex shrink-0 items-center gap-3">
         <span>{fontSize}px</span>
         <span>·</span>
-        <span>{theme}</span>
+        <span>{PAPERS.find(([value]) => value === theme)?.[1]}</span>
       </div>
     </div>
   )
