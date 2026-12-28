@@ -12,6 +12,7 @@ import assert from 'node:assert/strict'
 import { makePdf } from './helpers/make-pdf'
 
 const fixture = fs.mkdtempSync(path.join(os.tmpdir(), 'md-reader-pdf-'))
+app.commandLine.appendSwitch('force-prefers-reduced-motion') // 3D books are shown open at once
 app.setPath('userData', path.join(fixture, 'profile'))
 fs.mkdirSync(path.join(fixture, 'profile'))
 const given = process.env.PDF_SMOKE_FILE
@@ -289,6 +290,18 @@ app.whenReady().then(async () => {
     await click('3D')
     await pause(2500)
     await shot('dark-3d')
+
+    // The highlighter pen: a drag from inside a word to inside another keeps both, without a menu.
+    await run(`window.__mdReader3dStage.goToPage(15)`)
+    const marked = (style: string) => wait(`!!window.__mdReader3dStage.textureCache.doc.marks.get(15)?.some(m => m.style === '${style}')`, `${style} on page 15`)
+    await marked('red-underline')
+    press('H')
+    await wait(`!!document.querySelector('.pen-colors')`, 'pen in hand')
+    await drag(await spot3d(15, 80, 241), await spot3d(15, 110, 241))
+    await pause(1500)
+    await shot('dark-3d-pen')
+    assert.equal(await run(`!!document.querySelector('.selection-floating-menu')`), false, 'no menu with the pen')
+    await marked('yellow')
     console.log('PDF reader smoke passed')
     app.exit(0)
   } catch (error) {

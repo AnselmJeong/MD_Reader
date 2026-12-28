@@ -14,11 +14,11 @@ import {
   type PaginatedPage
 } from './epubPaginator';
 import { collectBoxClasses, parseXhtmlToBlocks, type SemanticBlock } from './xhtmlParser';
-import { renderPaginatedPageToCanvas, type PageMarkRect, type PageSelectionRect } from './canvasPageRenderer';
+import { renderPaginatedPageToCanvas, type PageInkRect, type PageMarkRect, type PageSelectionRect } from './canvasPageRenderer';
 import { mathPlainText } from './mathLayout';
 import { normalizeCoachText } from '../../../../../shared/coach';
 
-export type { PageMarkRect, PageSelectionRect };
+export type { PageInkRect, PageMarkRect, PageSelectionRect };
 
 /** A caret position in a chapter's whitespace-free text (an offset between characters). */
 export interface TextCaret {
@@ -32,6 +32,13 @@ export interface SpineTextIndex {
   positions: Array<{ page: number; line: number; run: number; char: number }>;
 }
 
+/** Characters [start, end) of a chapter's whitespace-free text. */
+export interface TextRange {
+  spineIndex: number;
+  start: number;
+  end: number;
+}
+
 export interface QuoteEntry {
   cardId: string;
   quote: string;
@@ -40,6 +47,13 @@ export interface QuoteEntry {
 
 /** Same comparison as the 2D coach marks: whitespace is ignored, quotes and dashes normalized. */
 export const compactText = (text: string): string => normalizeCoachText(text).replace(/\s+/g, '');
+
+/** The pages whose rectangles differ between two versions. */
+function changedPages<T extends PageSelectionRect>(before: Map<number, T[]>, after: Map<number, T[]>, tagOf: (rect: T) => string): number[] {
+  const signature = (rects: T[] | undefined) =>
+    (rects ?? []).map((r) => `${tagOf(r)}:${Math.round(r.x)}:${Math.round(r.y)}:${Math.round(r.width)}`).join('|');
+  return [...new Set([...before.keys(), ...after.keys()])].filter((page) => signature(before.get(page)) !== signature(after.get(page)));
+}
 
 /** Pixel size from a PNG, GIF, JPEG or WebP header, without decoding the image. */
 export function readImageSize(bytes: Uint8Array): { width: number; height: number } | null {
@@ -102,6 +116,7 @@ export class EpubAdapter implements BookDocument {
   private markColor = '#3b6fb6';
   private selectionByPage = new Map<number, PageSelectionRect[]>();
   private selectionColor = '#3d7bd9';
+  private inkByPage = new Map<number, PageInkRect[]>();
   private measureCtx: CanvasRenderingContext2D | null = null;
 
   private constructor(
@@ -187,6 +202,7 @@ export class EpubAdapter implements BookDocument {
     this.textIndexCache.clear();
     this.marksByPage.clear();
     this.selectionByPage.clear();
+    this.inkByPage.clear();
 
     for (const item of this.metadata.toc) {
       item.pageIndex = this.spineStartPage.get(item.spineIndex) ?? 0;
@@ -308,7 +324,8 @@ export class EpubAdapter implements BookDocument {
       pixelHeight,
       { getImageBitmap: (p) => this.getImageBitmap(p) },
       { rects: this.marksByPage.get(pageIndex) ?? [], color: this.markColor },
-      { rects: this.selectionByPage.get(pageIndex) ?? [], color: this.selectionColor }
+      { rects: this.selectionByPage.get(pageIndex) ?? [], color: this.selectionColor },
+      this.inkByPage.get(pageIndex)
     );
   }
 
@@ -514,7 +531,8 @@ export class EpubAdapter implements BookDocument {
         y: line.y,
         width: Math.max(2, right - x),
         height: line.height,
-        baseline: line.y + line.baselineOffset
+        baseline: line.y + line.baselineOffset,
+        fontSize: Math.max(...line.runs.map((run) => run.fontSize))
       };
       byPage.set(first.page, [...(byPage.get(first.page) ?? []), rect]);
       segment = null;
@@ -619,6 +637,58 @@ export class EpubAdapter implements BookDocument {
     return text.trim();
   }
 
+  /**
+   * A chapter as printed, for searching: spaces between words, a line break after every printed
+   * line. `offsets` gives each character's place in the whitespace-free text (a space has that of
+   * the character after it).
+   */
+  public getSpineSearchText(spineIndex: number): { text: string; offsets: number[] } {
+    const index = this.getSpineTextIndex(spineIndex);
+    const offsets: number[] = [];
+    let text = '';
+    let previous: SpineTextIndex['positions'][number] | null = null;
+    index.positions.forEach((position, i) => {
+      if (previous && (previous.page !== position.page || previous.line !== position.line)) {
+        text += '\n';
+        offsets.push(i);
+      } else if (previous && previous.run !== position.run) {
+        const { runs } = this.pages[position.page].lines[position.line];
+        if (runs.slice(previous.run + 1, position.run).some((between) => between.isSpace)) {
+          text += ' ';
+          offsets.push(i);
+        }
+      }
+      text += index.text[i];
+      offsets.push(i);
+      previous = position;
+    });
+    return { text, offsets };
+  }
+
+  /** The word around a character of a chapter, on its own printed line; without its punctuation if `bare`. */
+  public wordAt(spineIndex: number, offset: number, bare = false): TextRange | null {
+    const index = this.getSpineTextIndex(spineIndex);
+    const at = index.positions[offset];
+    if (!at) return null;
+    const { runs } = this.pages[at.page].lines[at.line];
+    const isSameWord = (i: number) => {
+      const p = index.positions[i];
+      if (!p || p.page !== at.page || p.line !== at.line) return false;
+      const [from, to] = p.run < at.run ? [p.run, at.run] : [at.run, p.run];
+      return !runs.slice(from, to).some((run) => run.isSpace);
+    };
+    let start = offset;
+    let end = offset + 1;
+    while (isSameWord(start - 1)) start--;
+    while (isSameWord(end)) end++;
+    if (bare) {
+      const isPunctuation = (i: number) => /[\p{P}\p{S}]/u.test(index.text[i]);
+      while (end - 1 > offset && isPunctuation(end - 1)) end--;
+      while (start < offset && isPunctuation(start)) start++;
+    }
+    return { spineIndex, start, end };
+  }
+
   /** The printed text of the paragraph that holds a character of a chapter (for a card's context). */
   public getBlockTextAt(spineIndex: number, offset: number): string {
     const index = this.getSpineTextIndex(spineIndex);
@@ -648,15 +718,23 @@ export class EpubAdapter implements BookDocument {
 
   /** The reader's selection, drawn into page textures from now on. Returns the pages whose selection changed. */
   public setSelection(byPage: Map<number, PageSelectionRect[]>, color: string): number[] {
-    const changed = new Set<number>();
-    const signature = (rects: PageSelectionRect[] | undefined) => (rects ?? []).map((r) => `${Math.round(r.x)}:${Math.round(r.y)}:${Math.round(r.width)}`).join('|');
-    const colorChanged = color !== this.selectionColor;
-    for (const page of new Set([...this.selectionByPage.keys(), ...byPage.keys()])) {
-      if (colorChanged || signature(this.selectionByPage.get(page)) !== signature(byPage.get(page))) changed.add(page);
-    }
+    const changed = color === this.selectionColor
+      ? changedPages(this.selectionByPage, byPage, () => '')
+      : [...new Set([...this.selectionByPage.keys(), ...byPage.keys()])];
     this.selectionByPage = byPage;
     this.selectionColor = color;
-    return [...changed];
+    return changed;
+  }
+
+  /** Highlights and search matches, drawn into page textures from now on. Returns the pages whose ink changed. */
+  public setInk(byPage: Map<number, PageInkRect[]>): number[] {
+    const changed = changedPages(this.inkByPage, byPage, (rect) => rect.style);
+    this.inkByPage = byPage;
+    return changed;
+  }
+
+  public getInkForPage(pageIndex: number): PageInkRect[] {
+    return this.inkByPage.get(pageIndex) ?? [];
   }
 
   /** Rectangles covering the characters [start, end) of a chapter, per page. */
@@ -666,15 +744,12 @@ export class EpubAdapter implements BookDocument {
 
   /** Marks drawn into page textures from now on. Returns the pages whose marks changed. */
   public setMarks(byPage: Map<number, PageMarkRect[]>, color: string): number[] {
-    const changed = new Set<number>();
-    const signature = (rects: PageMarkRect[] | undefined) => (rects ?? []).map((r) => `${r.cardId}:${Math.round(r.x)}:${Math.round(r.y)}:${Math.round(r.width)}`).join('|');
-    const colorChanged = color !== this.markColor;
-    for (const page of new Set([...this.marksByPage.keys(), ...byPage.keys()])) {
-      if (colorChanged || signature(this.marksByPage.get(page)) !== signature(byPage.get(page))) changed.add(page);
-    }
+    const changed = color === this.markColor
+      ? changedPages(this.marksByPage, byPage, (rect) => rect.cardId)
+      : [...new Set([...this.marksByPage.keys(), ...byPage.keys()])];
     this.marksByPage = byPage;
     this.markColor = color;
-    return [...changed];
+    return changed;
   }
 
   /** The figure drawn at a page point (page coordinates), as the renderer places it. */

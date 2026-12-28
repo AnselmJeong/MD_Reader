@@ -1,18 +1,13 @@
 import type { PdfDocumentObject, PdfEngine, PdfPageGeometry, Position, Rect } from '@embedpdf/models'
+import type { BookSearchMatch } from '../BookSearchPanel'
+import { searchPattern } from '../utils/searchPattern'
 import { expandToLineBoundary, expandToWordBoundary, glyphAt, rectsWithinSlice, sliceBounds, type SelectionRangeX } from '@embedpdf/plugin-selection'
 
 /** A stretch of text: glyph indices on 0-based pages, both ends included. */
 export type TextSpan = SelectionRangeX
 /** A spot on a page (0-based), in the page's own units from its top left corner. */
 export interface PagePoint extends Position { page: number }
-export interface TextMatch {
-  page: number
-  /** Which of the page's matches this is. */
-  order: number
-  before: string
-  text: string
-  after: string
-}
+export type TextMatch = BookSearchMatch
 
 const PAGES_PER_READ = 20
 /** Text read ahead for the coach: a few pages at a time, so that drawing pages does not wait long. */
@@ -21,27 +16,6 @@ const PAGES_PER_CHAPTER_READ = 4
 const WHOLE_PAGE = 100_000
 const MAX_MATCHES = 2000
 const CONTEXT = 28
-
-const CJK = /[\u1100-\u11ff\u2e80-\u9fff\ua960-\ua97f\uac00-\ud7ff\uf900-\ufaff\uff00-\uffef]/
-const escaped = (char: string) => char.replace(/[\\^$.*+?()[\]{}|/]/, '\\$&')
-
-/**
- * The words as a PDF may have them: broken over two lines (Korean anywhere in a word, Latin at a
- * hyphen), and in Korean with or without the space.
- */
-export function searchPattern(query: string): RegExp | null {
-  const chars = [...query.normalize('NFC').trim().replace(/\s+/g, ' ')]
-  if (!chars.length) return null
-  let source = ''
-  chars.forEach((char, i) => {
-    if (char === ' ') return
-    const previous = chars[i - 1]
-    if (previous === ' ') source += CJK.test(char) && CJK.test(chars[i - 2]) ? '\\s*' : '\\s+'
-    else if (previous) source += CJK.test(char) && CJK.test(previous) ? '(?:\\s*[\\r\\n]\\s*)?' : '(?:-?[\\r\\n]+)?'
-    source += escaped(char)
-  })
-  return new RegExp(source, 'giu')
-}
 
 export const spanKey = ({ start, end }: TextSpan) => `pdf:${start.page + 1}:${start.index}-${end.page + 1}:${end.index}`
 

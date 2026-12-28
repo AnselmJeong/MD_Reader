@@ -26,9 +26,10 @@ export interface PdfPlaces {
 /**
  * Selecting, highlighting and searching text, the same in the 2D and the 3D view. The view turns
  * pointer events into page points, draws `marksOn(page)`, and says where a place is on screen.
- * `placeKey` changes when the pages under a selection are gone from view.
+ * `placeKey` changes when the pages under a selection are gone from view. With a pen in hand
+ * (`penStyle`), what is dragged over is inked in whole words and kept at once, without the menu.
  */
-export function usePdfMarks(tab: PdfDocumentTab, pdf: OpenPdf | null, currentPage: number, placeKey: string, places: PdfPlaces) {
+export function usePdfMarks(tab: PdfDocumentTab, pdf: OpenPdf | null, currentPage: number, placeKey: string, places: PdfPlaces, penStyle: EpubAnnotationStyle | null = null) {
   const placesRef = useRef(places)
   placesRef.current = places
   const text = useMemo(() => pdf && new PdfText(pdf.engine, pdf.doc), [pdf])
@@ -75,19 +76,34 @@ export function usePdfMarks(tab: PdfDocumentTab, pdf: OpenPdf | null, currentPag
   }, [clearSelection, text])
   const extendSelection = useCallback((point: PagePoint) => {
     const caret = text?.caret(point)
-    if (caret && anchorRef.current) select(spanBetween(anchorRef.current, caret))
-  }, [select, text])
-  /** Released: read the words, which opens the menu. */
+    if (!caret || !anchorRef.current || !text) return
+    const next = spanBetween(anchorRef.current, caret)
+    if (!next || !penStyle) { select(next); return }
+    const first = text.expand('word', next.start.page, next.start.index)
+    const last = text.expand('word', next.end.page, next.end.index)
+    select({ start: first?.start ?? next.start, end: last?.end ?? next.end })
+  }, [penStyle, select, text])
+
+  const addHighlight = useCallback((target: TextSpan, words: string, style: EpubAnnotationStyle) => {
+    const cfiRange = spanKey(target)
+    setHighlights(current => [...current.filter(item => spanKey(item.span) !== cfiRange), { span: target, style }])
+    void window.api.epub.saveAnnotation({
+      documentId: tab.documentHash, fileName: tab.fileName, filePath: tab.filePath, cfiRange, text: words, style,
+      kind: style === 'red-underline' ? 'underline' : 'highlight'
+    }).catch(cause => console.error('[PDF] Failed to save the highlight:', cause))
+  }, [tab.documentHash, tab.fileName, tab.filePath])
+  /** Released: read the words, which opens the menu (or, with the pen, keeps the highlight). */
   const finishSelection = useCallback(() => {
     anchorRef.current = null
     const finished = spanRef.current
     if (!finished || !text) return
     text.textOf(finished).then(words => {
+      if (penStyle && words) addHighlight(finished, words, penStyle)
       if (spanRef.current !== finished) return
-      if (words) setSelectedText(words)
+      if (words && !penStyle) setSelectedText(words)
       else select(null)
     }).catch(cause => { console.error('[PDF] Failed to read the selected text:', cause); if (spanRef.current === finished) select(null) })
-  }, [select, text])
+  }, [addHighlight, penStyle, select, text])
   const selectUnit = useCallback((unit: 'word' | 'line', point: PagePoint) => {
     const index = text?.hit(point)
     if (index == null || !text) return
@@ -100,23 +116,18 @@ export function usePdfMarks(tab: PdfDocumentTab, pdf: OpenPdf | null, currentPag
     const wasOpen = spanRef.current !== null || openHighlight !== null
     clearSelection()
     setOpenHighlight(null)
-    const under = point && highlights.find(item => text?.rects(item.span, point.page).some(({ origin, size }) =>
+    const under = point && highlights.findLast(item => text?.rects(item.span, point.page).some(({ origin, size }) =>
       point.x >= origin.x && point.x <= origin.x + size.width && point.y >= origin.y && point.y <= origin.y + size.height))
     if (under) setOpenHighlight(under.span)
-    return wasOpen || Boolean(under)
-  }, [clearSelection, highlights, openHighlight, text])
+    else if (penStyle && point && !wasOpen) selectUnit('word', point)
+    return wasOpen || Boolean(under) || penStyle !== null
+  }, [clearSelection, highlights, openHighlight, penStyle, selectUnit, text])
 
   useEffect(() => { clearSelection(); setOpenHighlight(null) }, [clearSelection, placeKey, text])
 
   const highlightSelection = useCallback((style: EpubAnnotationStyle) => {
-    if (!span || !selectedText) return
-    const cfiRange = spanKey(span)
-    setHighlights(current => [...current.filter(item => spanKey(item.span) !== cfiRange), { span, style }])
-    void window.api.epub.saveAnnotation({
-      documentId: tab.documentHash, fileName: tab.fileName, filePath: tab.filePath, cfiRange, text: selectedText, style,
-      kind: style === 'red-underline' ? 'underline' : 'highlight'
-    }).catch(cause => console.error('[PDF] Failed to save the highlight:', cause))
-  }, [selectedText, span, tab.documentHash, tab.fileName, tab.filePath])
+    if (span && selectedText) addHighlight(span, selectedText, style)
+  }, [addHighlight, selectedText, span])
 
   const deleteHighlight = useCallback(() => {
     if (!openHighlight) return
@@ -203,10 +214,10 @@ export function usePdfMarks(tab: PdfDocumentTab, pdf: OpenPdf | null, currentPag
     }
     for (const item of highlights) add(item.span, item.style)
     spansByPage.get(page)?.forEach((target, order) => add(target, activeMatch?.page === page && activeMatch.order === order ? 'active-match' : 'match'))
-    if (span) add(span, 'selection')
+    if (span) add(span, penStyle ?? 'selection')
     return marks
     // `version` stands for the pages read since.
-  }, [activeMatch, highlights, span, spansByPage, text, version]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [activeMatch, highlights, penStyle, span, spansByPage, text, version]) // eslint-disable-line react-hooks/exhaustive-deps
 
   /** The screen box of a span, for its menu. */
   const boxOf = (target: TextSpan | null): DOMRect | null => {

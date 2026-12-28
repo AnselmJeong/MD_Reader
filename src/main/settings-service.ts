@@ -9,6 +9,7 @@ interface AppSettings {
   lineHeight: number
   contentWidth: number
   readerFontFamily: string
+  pageSound: boolean
   aiModel: string
   systemPrompt: string
 }
@@ -20,6 +21,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   lineHeight: 1.75,
   contentWidth: 64,
   readerFontFamily: '',
+  pageSound: true,
   aiModel: 'codex:default',
   systemPrompt: DEFAULT_AI_SYSTEM_PROMPT
 }
@@ -56,7 +58,7 @@ export function syncNativeTheme(): void {
 
 // ─── Sync (sync/sync-service.ts): the reading and chat preferences, one key each ───
 
-export const SYNCED_SETTINGS: Array<keyof AppSettings> = ['theme', 'fontSize', 'aiSidebarFontSize', 'lineHeight', 'contentWidth', 'readerFontFamily', 'aiModel', 'systemPrompt']
+export const SYNCED_SETTINGS: Array<keyof AppSettings> = ['theme', 'fontSize', 'aiSidebarFontSize', 'lineHeight', 'contentWidth', 'readerFontFamily', 'pageSound', 'aiModel', 'systemPrompt']
 
 export function exportSettingsForSync(): Map<string, { value: unknown; isDefault: boolean }> {
   return new Map(SYNCED_SETTINGS.map(key => [key, { value: store.get(key), isDefault: store.get(key) === DEFAULT_SETTINGS[key] }]))
