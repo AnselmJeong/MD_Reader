@@ -62,7 +62,9 @@ app.whenReady().then(async () => {
     await wait(`!!${card(pdf)}.querySelector('img')`, 'the PDF has a cover')
 
     // Recent books face the reader; the rest are spines that hold their titles.
-    assert.deepEqual(await run(`[...document.querySelectorAll('.shelf:first-of-type .book-card')].map(c => c.dataset.path)`), files.slice(0, 5))
+    const facing = await run(`document.querySelectorAll('.shelf:first-of-type .book-card').length`)
+    assert.ok(facing >= 4 && facing <= 6, String(facing))
+    assert.deepEqual(await run(`[...document.querySelectorAll('.shelf:first-of-type .book-card')].map(c => c.dataset.path)`), files.slice(0, facing))
     assert.ok(await run(`[...document.querySelectorAll('.shelf:not(:first-of-type) .book-card')].every(c => c.querySelector('.spine-face'))`))
     assert.ok(await run(`(${card(books[6])}.offsetWidth) > (${card(books[8])}.offsetWidth)`), 'a longer book is thicker')
     assert.deepEqual(await run(`[...document.querySelectorAll('.spine-title')].filter(t => t.scrollHeight > t.clientHeight + 2 || t.scrollWidth > t.clientWidth + 2).map(t => t.textContent)`), [], 'every title fits its spine')
@@ -70,7 +72,9 @@ app.whenReady().then(async () => {
     // The sidebar belongs to the books: it shows the one read last, and the assistant is away.
     assert.equal(await run(`document.querySelector('.detail-title').textContent`), await run(`${card(pdf)}.querySelector('.book-open').title.split('\\n')[0]`))
     assert.ok(await run(`!document.querySelector('[data-out]') && document.querySelector('textarea').offsetParent === null && !document.querySelector('[title^="Toggle Chat"]')`), 'no assistant on the shelf')
-    assert.ok(await run(`[...document.querySelectorAll('.shelf-books .spine-title')].every(t => parseFloat(getComputedStyle(t).fontSize) >= 12)`))
+    assert.ok(await run(`[...document.querySelectorAll('.shelf-books .spine-title')].every(t => parseFloat(getComputedStyle(t).fontSize) >= 13)`))
+    // Facing the reader or spine out, books are of one size.
+    assert.ok(await run(`Math.abs(Math.max(...[...document.querySelectorAll('[data-pose=cover]')].map(c => c.getBoundingClientRect().height)) - Math.max(...[...document.querySelectorAll('[data-pose=upright]')].map(c => c.getBoundingClientRect().height))) < 40`))
     await pause(400); await shot('home')
 
     // A book under the pointer moves out of its row and its neighbour a little; both go back.
@@ -84,6 +88,19 @@ app.whenReady().then(async () => {
     win.webContents.sendInputEvent({ type: 'mouseMove', x: 5, y: 400 })
     await pause(800)
     assert.equal(await lift(books[8]), 0)
+
+    // The slider makes the whole shelf larger or smaller, without anything sticking out, and is remembered.
+    const size = async (value: number) => {
+      await run(`(() => { const e = document.querySelector('[aria-label="책 크기"]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(e, '${value}'); e.dispatchEvent(new Event('input', { bubbles: true })) })()`)
+      await pause(250)
+      assert.ok(await run(`[...document.querySelectorAll('.shelf-books')].every(s => s.scrollWidth <= s.clientWidth + 1) && document.querySelectorAll('.book-card').length === ${files.length}`), 'the shelf is whole at ' + value)
+      return run(`${card(books[8])}.getBoundingClientRect().height`) as Promise<number>
+    }
+    const small = await size(0.5); await shot('small')
+    const large = await size(1.2); await shot('large')
+    assert.ok(Math.abs(large / small - 2.4) < 0.05, `${large} / ${small}`)
+    assert.equal(await run(`JSON.parse(localStorage.getItem('md-reader-layout')).state.shelfScale`), 1.2)
+    await size(0.8)
 
     // A book that has its own description.
     await pick(books[1])
@@ -133,6 +150,21 @@ app.whenReady().then(async () => {
     await wait(`document.querySelector('.detail-about h3')?.textContent === 'AI 소개'`, 'AI introduction of a PDF')
     await menu('2D로 읽기')
     await wait(`!document.querySelector('.home-workspace') && !document.querySelector('[data-book-status]')`, 'PDF in 2D')
+
+    // The whole shelf, books included, offers to take a dragged file.
+    await run(`document.querySelector('[aria-label="홈"]').click()`)
+    await wait(`!!document.querySelector('.book-card')`, 'shelf')
+    const spot = await run(`(() => { const r = ${card(books[0])}.getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) } })()`)
+    const dragEvent = (type: string, file: string) => run(`(() => { const data = new DataTransfer(); data.items.add(${file}); document.elementFromPoint(${spot.x}, ${spot.y}).dispatchEvent(new DragEvent('${type}', { bubbles: true, cancelable: true, dataTransfer: data })) })()`)
+    await dragEvent('dragenter', `new File([''], 'cover.png', { type: 'image/png' })`); await pause(100)
+    assert.ok(await run(`!document.querySelector('.shelf-drop')`), 'an image is for a cover')
+    const file = `new File([''], 'book.epub')`
+    await dragEvent('dragenter', file)
+    await wait(`!!document.querySelector('.shelf-drop')`, 'the shelf offers to take the file')
+    await pause(150); await shot('drop')
+    // Only a file from outside the page has a path to open, so here the drop just ends.
+    await dragEvent('drop', file)
+    await wait(`!document.querySelector('.shelf-drop')`, 'the drop ends')
 
     // A lost book can only be taken off the shelf; search and narrow windows keep the shelf whole.
     await run(`document.querySelector('[aria-label="홈"]').click()`)

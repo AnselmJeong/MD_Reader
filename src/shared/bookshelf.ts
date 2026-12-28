@@ -5,13 +5,12 @@
 
 export type SpineStyle = 'plain' | 'label' | 'band' | 'classic'
 export interface SpineColors { background: string; foreground: string; accent: string; onAccent: string; /** Small print on the background: the accent where it can be read, or else the foreground. */ detail: string }
-/** A book facing the reader (`coverWidth` × `coverHeight`) is drawn a little smaller than its spine, which needs the room for its title. */
-export interface BookSize { thickness: number; height: number; coverWidth: number; coverHeight: number }
+/** A book is as tall facing the reader (`coverWidth` wide) as with its spine out (`thickness` wide). */
+export interface BookSize { thickness: number; height: number; coverWidth: number }
 export type BookPose = 'cover' | 'upright' | 'lean'
 
-/** The tallest book on a shelf, in CSS pixels. */
+/** The tallest book on a shelf, in CSS pixels at a shelf scale of 1. */
 export const MAX_BOOK_HEIGHT = 288
-const COVER_SCALE = 0.8
 const COVER_GAP = 26
 const STACK_GAP = 26
 const DECOR_WIDTH = 146
@@ -42,12 +41,10 @@ export function estimatePages(text: string): number {
 /** `aspect` is the cover's width over its height. Thickness follows the page count, a little exaggerated so that titles fit. */
 export function bookSize(id: string, pages: number | null | undefined, aspect: number | null | undefined): BookSize {
   const height = MAX_BOOK_HEIGHT - (bookHash(id) % 9) * 5
-  const coverHeight = Math.round(height * COVER_SCALE)
   return {
     height,
-    thickness: Math.round(pages ? clamp(44 + pages * 0.085, 51, 98) : 56),
-    coverHeight,
-    coverWidth: Math.round(coverHeight * clamp(aspect || 2 / 3, 0.58, 0.8))
+    thickness: Math.round(pages ? clamp(44 + pages * 0.075, 51, 90) : 56),
+    coverWidth: Math.round(height * clamp(aspect || 2 / 3, 0.58, 0.8))
   }
 }
 
@@ -85,7 +82,7 @@ export function fitSpineText(title: string, thickness: number, length: number): 
   const one = Math.min(thickness * 0.52, length / emsOf(title), 28)
   const two = Math.min(thickness * 0.4, length / longerLine(title), 26)
   const lines = one >= 19 || one >= two ? 1 : 2
-  return { fontSize: Math.max(12, Math.floor((lines === 1 ? one : two) * 2) / 2), lines, upright: false }
+  return { fontSize: Math.max(13, Math.floor((lines === 1 ? one : two) * 2) / 2), lines, upright: false }
 }
 
 // ─── Colours ───
@@ -138,6 +135,14 @@ export function colorsFromHue(hue: number): SpineColors {
 }
 
 // ─── Layout ───
+
+/** How large the shelf is drawn: books, boards and ornaments together. The reader sets it with a slider. */
+export const SHELF_SCALE = { min: 0.5, max: 1.2, step: 0.05, initial: 0.8 }
+/** Room beside the books: the case's sides and the space left at both ends of a shelf. */
+export const SHELF_EDGES = 72
+
+/** The scale the shelf gets in `room` pixels: a narrow window still holds the widest cover. */
+export const fittingScale = (scale: number, room: number) => Math.min(scale, room / (SHELF_EDGES + MAX_BOOK_HEIGHT * 0.8))
 
 export interface ShelfBook extends BookSize { id: string }
 export type ShelfItem =

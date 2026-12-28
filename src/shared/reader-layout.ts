@@ -1,3 +1,5 @@
+import { SHELF_SCALE } from './bookshelf'
+
 export type EpubSpreadMode = 'none' | 'always' | 'comments'
 /** 2D: epub.js pages (all study tools). 3D: a hardcover book for relaxed reading. */
 export type EpubViewMode = '2d' | '3d'
@@ -14,11 +16,13 @@ export interface ReaderLayout {
   /** Turning page by page, or scrolling through all of them. */
   pdfLayout: PdfLayout
   pdfTwoPages: boolean
+  /** How large the books on the home screen are drawn. */
+  shelfScale: number
 }
 
 export const defaultReaderLayout: ReaderLayout = {
   chatWidth: 320, showChat: true, showToC: false, focusMode: false, epubSpreadMode: 'always', epubViewMode: '2d',
-  pdfViewMode: '2d', pdfLayout: 'paged', pdfTwoPages: false
+  pdfViewMode: '2d', pdfLayout: 'paged', pdfTwoPages: false, shelfScale: SHELF_SCALE.initial
 }
 
 export function restoreReaderLayout(value: unknown): ReaderLayout {
@@ -32,6 +36,7 @@ export function restoreReaderLayout(value: unknown): ReaderLayout {
     epubViewMode: data.epubViewMode === '3d' ? '3d' : '2d',
     pdfViewMode: data.pdfViewMode === '3d' ? '3d' : '2d',
     pdfLayout: data.pdfLayout === 'continuous' ? 'continuous' : 'paged',
-    pdfTwoPages: data.pdfTwoPages === true
+    pdfTwoPages: data.pdfTwoPages === true,
+    shelfScale: typeof data.shelfScale === 'number' && Number.isFinite(data.shelfScale) ? Math.min(SHELF_SCALE.max, Math.max(SHELF_SCALE.min, data.shelfScale)) : SHELF_SCALE.initial
   }
 }

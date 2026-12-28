@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { BookOpen, FolderOpen, Search, Upload, Trash2 } from 'lucide-react'
+import { Book, BookOpen, FolderOpen, Search, Upload, Trash2 } from 'lucide-react'
 import type { PdfEngine } from '@embedpdf/models'
 import { useDocumentStore } from '../store/useDocumentStore'
 import { useBookOpening } from '../store/useBookOpening'
@@ -10,6 +10,7 @@ import { readPdfOpening } from './DocumentReader/pdf/pdfIntroText'
 import { filename, toLibraryBook, useCoverLooks, type CoverInfo, type FileStatus } from './Bookshelf/book'
 import { BookDetail, type ReadMode } from './Bookshelf/BookDetail'
 import { Bookshelf, type PickedFrom } from './Bookshelf/Bookshelf'
+import { SHELF_SCALE } from '../../../shared/bookshelf'
 import { Button } from './ui/button'
 import { Empty, EmptyHeader, EmptyMedia, EmptyTitle, EmptyDescription } from './ui/empty'
 import { Alert, AlertDescription } from './ui/alert'
@@ -88,6 +89,8 @@ export function WelcomeScreen({ onOpenFile, onDocumentOpened, onResizePanel }: W
   const pickedBook = picked && books.find(book => book.path === picked.path)
   // Until a book is picked, the sidebar shows the one read last, ready to go on with.
   const panelBook = pickedBook || books.find(book => book.status !== 'missing') || books[0]
+  const shelfScale = useUIStore(state => state.shelfScale)
+  const setShelfScale = useUIStore(state => state.setShelfScale)
   const panelWidth = useUIStore(state => state.chatWidth)
 
   const removeRecent = async (paths: string[]) => {
@@ -155,19 +158,21 @@ export function WelcomeScreen({ onOpenFile, onDocumentOpened, onResizePanel }: W
 
   return <div className="library"><main className="home-workspace">
     <header className="home-heading">
-      <h1>서가 <small>{needle ? `${recentFiles.length}권 중 ${shown.length}권` : `${recentFiles.length}권`}</small></h1>
+      <div><h1>서가 <small>{needle ? `${recentFiles.length}권 중 ${shown.length}권` : `${recentFiles.length}권`}</small></h1>
+        <p className="home-drop-hint"><Upload />책 파일을 책장 아무 곳에나 끌어다 놓으세요</p></div>
       <div className="recent-tools">
         {missing.length > 0 && <Button size="sm" variant="ghost" className="recent-cleanup" onClick={() => void removeRecent(missing)} title="디스크에서 찾을 수 없는 문서를 서가에서 뺍니다. 파일은 지우지 않습니다.">
           <Trash2 data-icon="inline-start" />없는 파일 정리 ({missing.length})
         </Button>}
+        <label className="shelf-size" title="책 크기 (두 번 클릭하면 기본 크기)"><Book /><input type="range" aria-label="책 크기" min={SHELF_SCALE.min} max={SHELF_SCALE.max} step={SHELF_SCALE.step} value={shelfScale}
+          aria-valuetext={`기본 크기의 ${Math.round(shelfScale / SHELF_SCALE.initial * 100)}%`} onChange={event => setShelfScale(Number(event.target.value))} onDoubleClick={() => setShelfScale(SHELF_SCALE.initial)} /><Book /></label>
         <label className="recent-search"><Search /><input aria-label="서가 검색" placeholder="책 찾기" value={query} onChange={e => setQuery(e.target.value)} /></label>
         <Button onClick={onOpenFile}><FolderOpen data-icon="inline-start" />문서 열기<kbd>⌘O</kbd></Button>
       </div>
     </header>
     {error && !panelBook && <Alert variant="destructive" className="home-alert"><AlertDescription>{error}</AlertDescription></Alert>}
-    {shown.length ? <Bookshelf books={shown} takenOut={pickedBook ? pickedBook.path : null} onPutBack={putBack} coversLabel={needle ? '찾은 책' : '최근 읽은 책'} onPick={(book, from) => { setError(null); setPicked({ path: book.path, from }) }} onDropCover={dropCover} />
+    {shown.length ? <Bookshelf books={shown} scale={shelfScale} takenOut={pickedBook ? pickedBook.path : null} onPutBack={putBack} coversLabel={needle ? '찾은 책' : '최근 읽은 책'} onPick={(book, from) => { setError(null); setPicked({ path: book.path, from }) }} onDropCover={dropCover} />
       : <Empty><EmptyHeader><EmptyMedia variant="icon"><BookOpen /></EmptyMedia><EmptyTitle>{query ? '검색 결과가 없습니다' : '첫 문서를 열어보세요'}</EmptyTitle><EmptyDescription>{query ? '다른 제목이나 저자로 검색해 주세요.' : 'Markdown, Quarto, EPUB, PDF를 한곳에서 읽고 질문하세요.'}</EmptyDescription></EmptyHeader>{!query && <Button variant="outline" onClick={onOpenFile}>문서 선택</Button>}</Empty>}
-    <button className="home-dropzone" onClick={onOpenFile}><span><Upload /></span><div><strong>새 책을 이곳에 놓으세요</strong><small>.md · .qmd · .epub · .pdf · .txt</small></div><kbd>⌘O</kbd></button>
   </main>
     {panelBook && <aside className="book-panel" aria-label="책 정보" style={{ width: panelWidth, maxWidth: 'min(46vw, calc(100vw - 360px))' }}>
       <div className="book-panel-resize" role="separator" aria-label="책 정보 너비" aria-orientation="vertical" onMouseDown={onResizePanel} />
