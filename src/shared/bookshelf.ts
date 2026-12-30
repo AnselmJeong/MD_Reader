@@ -3,7 +3,12 @@
  * Everything is worked out from the book itself (length, cover, path), so a book always looks the same.
  */
 
-export type SpineStyle = 'plain' | 'label' | 'band' | 'classic'
+/**
+ * How a spine takes after its cover. `wrap`: the picture runs on round the binding. `art`: a detail
+ * of the picture on the cover's colour. `edge`: the cover's bands of colour run on. The others are
+ * lettering alone, in the cover's colours.
+ */
+export type SpineStyle = 'wrap' | 'art' | 'edge' | 'plain' | 'label' | 'band' | 'classic'
 export interface SpineColors { background: string; foreground: string; accent: string; onAccent: string; /** Small print on the background: the accent where it can be read, or else the foreground. */ detail: string }
 /** A book is as tall facing the reader (`coverWidth` wide) as with its spine out (`thickness` wide). */
 export interface BookSize { thickness: number; height: number; coverWidth: number }
@@ -48,8 +53,38 @@ export function bookSize(id: string, pages: number | null | undefined, aspect: n
   }
 }
 
-export function spineStyle(id: string): SpineStyle {
-  return (['plain', 'label', 'band', 'classic', 'plain', 'label'] as const)[(bookHash(id) >>> 4) % 6]
+/** The lettering a book is given, as publishers differ: this cannot be read off a cover. */
+export type SpineFont = 'serif' | 'book' | 'sans' | 'heavy' | 'narrow'
+export interface SpineDesign {
+  style: SpineStyle
+  font: SpineFont
+  /** A Latin title in capitals. */
+  capitals: boolean
+  /** The author's name stands above the title rather than below it. */
+  authorFirst: boolean
+  /** The title in the cover's second colour. */
+  tinted: boolean
+  /** The picture (if there is one) is at the head of the spine rather than at its foot. */
+  artFirst: boolean
+}
+
+/** `cover`: what was seen on it (null: no cover). */
+export function spineDesign(id: string, cover: CoverReading | null): SpineDesign {
+  const hash = bookHash(id)
+  const pick = <T>(shift: number, options: readonly T[]): T => options[(hash >>> shift) % options.length]
+  const lettering = pick(4, ['plain', 'label', 'band', 'classic', 'plain'] as const)
+  const style: SpineStyle = cover?.edge === 'picture' ? 'wrap'
+    : cover?.top || cover?.bottom ? 'edge'
+      : cover?.art && hash % 5 < 4 ? 'art' : lettering
+  return {
+    style,
+    font: pick(8, ['serif', 'sans', 'book', 'heavy', 'narrow'] as const),
+    capitals: pick(12, [true, false, false]),
+    authorFirst: style !== 'label' && pick(15, [true, false]),
+    // Over a picture only the plainest lettering is easy to read.
+    tinted: style !== 'wrap' && pick(18, [true, false]),
+    artFirst: pick(21, [true, false])
+  }
 }
 
 // ─── Title ───
@@ -100,8 +135,117 @@ const CREAM: Rgb = [250, 244, 230]
 const INK: Rgb = [30, 26, 24]
 const readableOn = (color: Rgb) => contrast(CREAM, color) >= contrast(INK, color) ? CREAM : INK
 
-/** Spine colours from a cover's pixels (RGBA): its main colour, and the colour that stands out most against it. */
-export function colorsFromPixels(pixels: ArrayLike<number>): SpineColors {
+/** Part of a cover, as fractions of its width and height. */
+export interface CoverArea { x: number; y: number; width: number; height: number }
+export interface CoverReading {
+  colors: SpineColors
+  /** What the cover has along its left edge, where it turns into the spine. */
+  edge: 'plain' | 'picture'
+  /** A frame of one colour round the picture, as a fraction of the cover's width: the picture begins inside it. */
+  frame: number
+  /** Bands of another colour across the top and bottom of that edge, as fractions of the height. */
+  top: { size: number; color: string } | null
+  bottom: { size: number; color: string } | null
+  /** The most eventful square of the cover's picture; null for a cover of lettering and flat colour. */
+  art: CoverArea | null
+}
+
+/** Where a cover is looked at for the colour of its edge: past a thin border, before the title. */
+const EDGE_FROM = 0.05
+const EDGE_TO = 0.13
+/** The side of the picture square, as a fraction of the cover's width. */
+const ART_SIDE = 0.42
+/** Bits of colour variety that tell a picture from lettering on a flat ground. */
+const PICTURE_VARIETY = 2.4
+/** What a detail must reach, less what its lettering costs it, to be worth showing. */
+const ART_VARIETY = 2.8
+
+/** How varied the colours in part of a picture are: near 0 for a flat ground, about 1 for lettering on it, above 2 for most pictures. */
+function variety(pixels: ArrayLike<number>, width: number, x0: number, x1: number, y0: number, y1: number): number {
+  const counts = new Map<number, number>()
+  let total = 0
+  for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
+    const i = (y * width + x) * 4
+    const key = (pixels[i] >> 5) << 6 | (pixels[i + 1] >> 5) << 3 | pixels[i + 2] >> 5
+    counts.set(key, (counts.get(key) ?? 0) + 1)
+    total++
+  }
+  return [...counts.values()].reduce((sum, count) => sum - count / total * Math.log2(count / total), 0)
+}
+
+/** How much of part of a picture is hard edges, as lettering has: the share of pixels that differ sharply from their neighbour. */
+function sharpness(pixels: ArrayLike<number>, width: number, x0: number, x1: number, y0: number, y1: number): number {
+  let sharp = 0
+  for (let y = y0; y < y1; y++) for (let i = (y * width + x0) * 4, end = (y * width + x1 - 1) * 4; i < end; i += 4) {
+    if (Math.hypot(pixels[i] - pixels[i + 4], pixels[i + 1] - pixels[i + 5], pixels[i + 2] - pixels[i + 6]) > 70) sharp++
+  }
+  return sharp / ((x1 - x0) * (y1 - y0))
+}
+
+/** Looks at a small copy of a cover (RGBA) for what its spine should take from it. */
+export function readCover(pixels: ArrayLike<number>, width: number, height: number): CoverReading {
+  const pixel = (x: number, y: number) => { const i = (y * width + x) * 4; return [pixels[i], pixels[i + 1], pixels[i + 2]] as Rgb }
+  const from = Math.floor(width * EDGE_FROM)
+  const to = Math.max(from + 2, Math.ceil(width * EDGE_TO))
+  // The edge row by row: its colour, and whether it is of one colour.
+  const rows = Array.from({ length: height }, (_, y) => {
+    const cells = Array.from({ length: to - from }, (_, k) => pixel(from + k, y))
+    const color = [0, 1, 2].map(c => cells.reduce((sum, cell) => sum + cell[c], 0) / cells.length) as Rgb
+    return { color, even: cells.every(cell => distance(cell, color) < 34) }
+  })
+  // The colour most of the edge has.
+  let ground: Rgb = rows[0].color
+  let share = 0
+  for (const { color } of rows) {
+    const near = rows.filter(row => row.even && distance(row.color, color) < 44).length / height
+    if (near > share) { share = near; ground = color }
+  }
+  const band = (order: typeof rows): { size: number; color: string } | null => {
+    // A thin frame round the cover is not a band.
+    const start = Math.round(height * 0.03)
+    const first = order[start]
+    if (!first.even || distance(first.color, ground) < 60) return null
+    let end = start
+    while (end < height && order[end].even && distance(order[end].color, first.color) < 40) end++
+    const size = end / height
+    return size >= 0.08 && size <= 0.4 ? { size, color: css(first.color) } : null
+  }
+  const plain = share >= 0.5
+  const side = Math.max(4, Math.round(width * ART_SIDE))
+  // Nor should the square take in what surrounds a picture set on a plain ground.
+  const groundShare = (left: number, upper: number) => {
+    let count = 0
+    for (let y = upper; y < upper + side; y += 2) for (let x = left; x < left + side; x += 2) if (distance(pixel(x, y), ground) < 24) count++
+    return count * 4 / (side * side)
+  }
+  let art: CoverArea | null = null
+  let most = ART_VARIETY
+  for (let y = Math.round(height * 0.04); y + side <= height * 0.96; y += 4) for (let x = Math.round(width * 0.06); x + side <= width * 0.94; x += 4) {
+    // Cut-off words would look like a mistake: keep away from lettering where the picture allows it.
+    const found = variety(pixels, width, x, x + side, y, y + side) - 7 * sharpness(pixels, width, x, x + side, y, y + side) - (plain ? 4 * groundShare(x, y) : 0)
+    if (found > most) { most = found; art = { x: x / width, y: y / height, width: side / width, height: side / height } }
+  }
+  // A frame: the outermost columns are of one colour, and it ends before the edge that was looked at.
+  const evenColumn = (x: number) => rows.every((_, y) => distance(pixel(x, y), pixel(0, height >> 1)) < 40)
+  let frame = 0
+  while (frame < to && evenColumn(frame)) frame++
+  const edge = !plain && variety(pixels, width, 0, to, 0, height) > PICTURE_VARIETY ? 'picture' : 'plain'
+  return {
+    colors: colorsFromPixels(pixels, plain ? ground : undefined),
+    edge,
+    // One column more: the frame's inner line is blurred in the small copy.
+    frame: frame && frame < to ? (frame + 1) / width : 0,
+    top: plain ? band(rows) : null,
+    bottom: plain ? band([...rows].reverse()) : null,
+    art
+  }
+}
+
+/**
+ * Spine colours from a cover's pixels (RGBA): its main colour (or the `ground` it is known to have
+ * at the binding), and the colour that stands out most against it.
+ */
+export function colorsFromPixels(pixels: ArrayLike<number>, ground?: Rgb): SpineColors {
   const buckets = new Map<number, { count: number; sum: Rgb }>()
   for (let i = 0; i + 3 < pixels.length; i += 4) {
     const key = (pixels[i] >> 5) << 6 | (pixels[i + 1] >> 5) << 3 | pixels[i + 2] >> 5
@@ -113,7 +257,7 @@ export function colorsFromPixels(pixels: ArrayLike<number>): SpineColors {
   const colors = [...buckets.values()].map(({ count, sum }) => ({ count, color: sum.map(value => value / count) as Rgb }))
   if (!colors.length) return { background: css(INK), foreground: css(CREAM), accent: css(CREAM), onAccent: css(INK), detail: css(CREAM) }
   // A coloured area says more about a cover than an equally large grey, white or black one.
-  let background = colors.reduce((best, item) => item.count * (0.6 + saturation(item.color)) > best.count * (0.6 + saturation(best.color)) ? item : best).color
+  let background = ground ?? colors.reduce((best, item) => item.count * (0.6 + saturation(item.color)) > best.count * (0.6 + saturation(best.color)) ? item : best).color
   const minimum = pixels.length / 4 * 0.006
   let accent: Rgb | null = null
   let bestScore = 0
@@ -126,7 +270,7 @@ export function colorsFromPixels(pixels: ArrayLike<number>): SpineColors {
   // Neither light nor dark lettering reads well on a middling colour: deepen or lighten it a little.
   for (let i = 0; i < 12 && contrast(foreground, background) < 5.2; i++) background = background.map(value => foreground === CREAM ? value * 0.94 : value + (255 - value) * 0.06) as Rgb
   accent ??= foreground
-  return { background: css(background), foreground: css(foreground), accent: css(accent), onAccent: css(readableOn(accent)), detail: css(contrast(accent, background) >= 4.5 ? accent : foreground) }
+  return { background: css(background), foreground: css(foreground), accent: css(accent), onAccent: css(readableOn(accent)), detail: css(contrast(accent, background) >= 5.5 ? accent : foreground) }
 }
 
 /** Cloth colours for a book without a cover; `hue` is the one its drawn-up cover uses. */

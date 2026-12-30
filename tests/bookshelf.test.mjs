@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { arrangeShelves, bookSize, colorPlace, colorsFromHue, colorsFromPixels, estimatePages, fitSpineText, LAMP_WIDTH, layoutShelves, LEAN_DEGREES, shelfLabel, sortBooks, spineTitle } from '../src/shared/bookshelf.ts'
+import { readCover, spineDesign, arrangeShelves, bookSize, colorPlace, colorsFromHue, colorsFromPixels, estimatePages, fitSpineText, LAMP_WIDTH, layoutShelves, LEAN_DEGREES, shelfLabel, sortBooks, spineTitle } from '../src/shared/bookshelf.ts'
 
 const books = count => Array.from({ length: count }, (_, i) => ({ id: `/books/${i}.epub`, ...bookSize(`/books/${i}.epub`, 80 + i * 37 % 900, 0.66) }))
 const idsOf = shelves => shelves.flatMap(shelf => shelf.items.flatMap(item => item.kind === 'stack' ? item.ids : [item.id]))
@@ -99,4 +99,40 @@ test('spine colours come from the cover and stay readable', () => {
   for (let i = 0; i < 1000; i++) pixels.push(...(i < 800 ? [20, 40, 120] : [240, 200, 40]), 255)
   assert.deepEqual(colorsFromPixels(pixels), { background: 'rgb(20, 40, 120)', foreground: 'rgb(250, 244, 230)', accent: 'rgb(240, 200, 40)', onAccent: 'rgb(30, 26, 24)', detail: 'rgb(240, 200, 40)' })
   assert.equal(colorsFromPixels([250, 250, 250, 255]).foreground, 'rgb(30, 26, 24)')
+})
+
+/** A cover of 96 x 144 pixels, coloured by `at(x, y)` with both from 0 to 1. */
+const cover = at => Array.from({ length: 96 * 144 }, (_, i) => [...at((i % 96) / 96, Math.floor(i / 96) / 144), 255]).flat()
+const scene = (x, y) => [90 + 120 * Math.sin(x * 9 + y * 4), 120 + 100 * Math.sin(y * 11), 128 + 110 * Math.sin(x * 5 - y * 9)].map(Math.round)
+
+test('a spine takes the colour its cover has at the binding, and the bands there', () => {
+  // Mostly red, but blue where it meets the spine.
+  const blueEdge = readCover(cover(x => x < 0.3 ? [20, 40, 140] : [200, 30, 30]), 96, 144)
+  assert.equal(blueEdge.colors.background, 'rgb(20, 40, 140)')
+  assert.deepEqual([blueEdge.edge, blueEdge.top, blueEdge.bottom, blueEdge.art], ['plain', null, null, null])
+  const banded = readCover(cover((_, y) => y < 0.25 ? [200, 30, 30] : [245, 240, 230]), 96, 144)
+  assert.equal(banded.top.color, 'rgb(200, 30, 30)')
+  assert.ok(Math.abs(banded.top.size - 0.25) < 0.02)
+  assert.equal(banded.bottom, null)
+  assert.equal(spineDesign('/a.epub', banded).style, 'edge')
+})
+
+test('a picture runs on round the spine, or lends it a detail', () => {
+  const full = readCover(cover(scene), 96, 144)
+  assert.deepEqual([full.edge, full.frame], ['picture', 0])
+  assert.equal(spineDesign('/a.epub', full).style, 'wrap')
+  const framed = readCover(cover((x, y) => x < 0.04 || x > 0.96 || y < 0.03 || y > 0.97 ? [255, 255, 255] : scene(x, y)), 96, 144)
+  assert.ok(framed.frame > 0.03 && framed.frame < 0.08, String(framed.frame))
+  // Set on a plain ground, the detail comes from inside the picture.
+  const set = readCover(cover((x, y) => x > 0.2 && x < 0.9 && y > 0.4 && y < 0.9 ? scene(x, y) : [30, 60, 50]), 96, 144)
+  assert.equal(set.edge, 'plain')
+  assert.equal(set.colors.background, 'rgb(30, 60, 50)')
+  assert.ok(set.art.x >= 0.19 && set.art.y >= 0.39 && set.art.x + set.art.width <= 0.91 && set.art.y + set.art.height <= 0.91, JSON.stringify(set.art))
+})
+
+test('books without a picture still differ, each always in the same way', () => {
+  const designs = Array.from({ length: 60 }, (_, i) => spineDesign(`/books/${i}.epub`, null))
+  assert.deepEqual(designs[3], spineDesign('/books/3.epub', null))
+  assert.deepEqual([...new Set(designs.map(design => design.style))].sort(), ['band', 'classic', 'label', 'plain'])
+  assert.ok(new Set(designs.map(design => JSON.stringify(design))).size > 30)
 })

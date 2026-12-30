@@ -96,18 +96,28 @@
 /* The one being read keeps its ribbon. */
 [data-order='recent'] .shelf:first-of-type .book-card:nth-child(1 of .book-card) .book-open::after { content: ''; position: absolute; top: -2px; right: 9px; width: 9px; height: 46px; background: linear-gradient(90deg, #8e1420, #c92a38 40%, #951722); clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 86%, 0 100%); filter: drop-shadow(0 1px 1px #0006); }
 
-.spine-face { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: space-between; overflow: hidden; padding: 18px 0 14px; border-radius: 3px 3px 1px 1px; color: var(--spine-fg); background: var(--spine-bg); box-shadow: 3px 0 7px #0000008c, 0 2px 3px #0009; }
+.spine-face { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: space-between; overflow: hidden; border-radius: 3px 3px 1px 1px; color: var(--spine-fg); background: var(--spine-bg); box-shadow: 3px 0 7px #0000008c, 0 2px 3px #0009; }
 /* A rounded back: light a little left of the middle, dark toward both joints. */
 .spine-face::after { content: ''; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(90deg, #00000057, #00000008 11%, #ffffff57 27%, #ffffff14 44%, #0000002e 70%, #000000a3), linear-gradient(#ffffff40, #0000 3px calc(100% - 3px), #0006); }
 .spine-title { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; max-width: 100%; writing-mode: vertical-rl; text-orientation: sideways; text-align: start; text-wrap: balance; overflow: hidden; font-weight: 640; line-height: 1.14; letter-spacing: -.01em; word-break: keep-all; overflow-wrap: anywhere; font-family: Inter, 'Noto Sans KR', sans-serif; }
 .spine-face[data-upright] .spine-title { text-orientation: mixed; letter-spacing: .04em; }
-.spine-author { flex: none; margin-top: 6px; writing-mode: vertical-rl; text-orientation: sideways; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; opacity: .92; font-weight: 500; line-height: 1.2; }
+.spine-author { flex: none; margin-top: 10px; writing-mode: vertical-rl; text-orientation: sideways; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; opacity: .92; font-weight: 500; line-height: 1.2; }
 .spine-face[data-upright] .spine-author { text-orientation: mixed; }
-.spine-face[data-style='plain'] .spine-title, .spine-face[data-style='classic'] .spine-title { font-family: Newsreader, 'Noto Serif KR', serif; font-weight: 700; }
-.spine-face[data-style='plain'] .spine-author { color: var(--spine-detail); opacity: 1; }
-.spine-face[data-style='label'] .spine-title { width: calc(100% - 10px); padding: 8px 0; color: var(--spine-on-accent); background: var(--spine-accent); box-shadow: 0 0 0 1px #0000002e; border-radius: 1px; }
-.spine-face[data-style='band'] { padding-block: 32px 18px; background: linear-gradient(var(--spine-accent) 0 21px, var(--spine-bg) 21px calc(100% - 7px), var(--spine-accent) calc(100% - 7px)); }
-.spine-face[data-style='classic'] { padding-block: 32px 26px; }
+.spine-title, .spine-author { position: relative; }
+.spine-author:has(+ .spine-title) { margin: 0 0 10px; }
+.spine-face[data-font='serif'] .spine-title { font-family: Newsreader, 'Noto Serif KR', AppleMyungjo, serif; font-weight: 700; }
+.spine-face[data-font='book'] .spine-title { font-family: Baskerville, 'Libre Baskerville', Newsreader, 'Noto Serif KR', AppleMyungjo, serif; font-weight: 500; }
+.spine-face[data-font='heavy'] .spine-title { font-family: 'Avenir Next', Inter, 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif; font-weight: 800; }
+.spine-face[data-font='narrow'] .spine-title { font-family: 'Avenir Next Condensed', 'Arial Narrow', Inter, 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif; font-weight: 600; }
+.spine-face[data-font='serif'] .spine-author, .spine-face[data-font='book'] .spine-author { font-family: Newsreader, 'Noto Serif KR', AppleMyungjo, serif; }
+.spine-face[data-tinted] .spine-title { color: var(--spine-detail); }
+.spine-face:not([data-tinted]):not([data-style='label']) .spine-author { color: var(--spine-detail); opacity: 1; }
+/* What runs on from the cover: its bands, a detail of its picture, or the picture itself. */
+.spine-edge, .spine-art { position: absolute; left: 0; width: 100%; }
+.spine-art { background-size: cover; background-position: center; }
+.spine-wrap { position: absolute; inset: 0; background: linear-gradient(#0000 calc(var(--clear) * .72), color-mix(in srgb, var(--spine-bg) 90%, #0000) calc(var(--clear) + 6px)), var(--spine-picture) right center / 100% 100%; }
+.spine-face[data-style='label'] .spine-title { flex-basis: 0; width: calc(100% - 10px); padding: 8px 0; color: var(--spine-on-accent); background: var(--spine-accent); box-shadow: 0 0 0 1px #0000002e; border-radius: 1px; }
+.spine-face[data-style='band'] { background: linear-gradient(var(--spine-accent) 0 21px, var(--spine-bg) 21px calc(100% - 7px), var(--spine-accent) calc(100% - 7px)); }
 .spine-face[data-style='classic']::before { content: ''; position: absolute; inset: 0; background: linear-gradient(var(--spine-accent), var(--spine-accent)) 0 14px / 100% 1px, linear-gradient(var(--spine-accent), var(--spine-accent)) 0 19px / 100% 2px, linear-gradient(var(--spine-accent), var(--spine-accent)) 0 calc(100% - 12px) / 100% 1px, linear-gradient(var(--spine-accent), var(--spine-accent)) 0 calc(100% - 16px) / 100% 2px; background-repeat: no-repeat; opacity: .85; }
 
 .book-pile { display: flex; flex-direction: column; align-items: flex-start; margin-left: 26px; }

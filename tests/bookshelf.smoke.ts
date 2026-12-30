@@ -29,7 +29,7 @@ const palettes: Array<[[number, number, number], [number, number, number]]> = [[
 const books = titles.map(([title, author, pages], i) => write(`book-${i}.epub`, makeEpub({
   title, author, description: i === 1 ? '<p>프루스트를 <b>삶과 죽음</b>의 작가로 읽는다.</p><p>둘째 문단.</p>' : undefined,
   paragraphs: Array.from({ length: Math.round(pages * 600 / (line.length * 6)) }, () => line.repeat(6).trim()),
-  cover: i === 14 ? undefined : { background: palettes[i][0], accent: palettes[i][1], aspect: 0.62 + (i % 4) * 0.04 }
+  cover: i === 14 ? undefined : { background: palettes[i][0], accent: palettes[i][1], aspect: 0.62 + (i % 4) * 0.04, picture: i === 6 ? 'full' : i === 9 ? 'lower' : undefined }
 })))
 const pdf = write('proust_guidebook.pdf', makePdf([{ width: 420, height: 640, korean: '마들렌에서' }, { width: 420, height: 640 }, { width: 420, height: 640 }], [['첫 장', 1]]))
 const gone = path.join(fixture, 'books', '사라진 책.epub')
@@ -73,6 +73,10 @@ app.whenReady().then(async () => {
     assert.equal(await run(`document.querySelector('.detail-title').textContent`), await run(`${card(pdf)}.querySelector('.book-open').title.split('\\n')[0]`))
     assert.ok(await run(`!document.querySelector('[data-out]') && document.querySelector('textarea').offsetParent === null && !document.querySelector('[title^="Toggle Chat"]')`), 'no assistant on the shelf')
     assert.ok(await run(`[...document.querySelectorAll('.shelf-books .spine-title')].every(t => parseFloat(getComputedStyle(t).fontSize) >= 13)`))
+    // A spine takes after its cover: a picture runs on round the binding, a plain cover gives its colour.
+    await wait(`!!${card(books[6])}.querySelector('.spine-wrap')`, 'the picture runs on round the spine')
+    assert.ok(await run(`getComputedStyle(${card(books[6])}.querySelector('.spine-wrap')).backgroundImage.includes('data:image/jpeg')`))
+    assert.ok(await run(`!${card(books[8])}.querySelector('.spine-wrap, .spine-art')`), 'no picture on a cover of flat colour')
     // Facing the reader or spine out, books are of one size.
     assert.ok(await run(`Math.abs(Math.max(...[...document.querySelectorAll('[data-pose=cover]')].map(c => c.getBoundingClientRect().height)) - Math.max(...[...document.querySelectorAll('[data-pose=upright]')].map(c => c.getBoundingClientRect().height))) < 40`))
     await pause(400); await shot('home')
@@ -123,7 +127,8 @@ app.whenReady().then(async () => {
       return run(`[...document.querySelectorAll('.shelf-plate')].map(p => p.textContent)`) as Promise<string[]>
     }
     assert.match((await order('길이'))[0], /^\d+ – \d+쪽$/)
-    assert.match((await order('색'))[0], /^주황 – /)
+    // The book without a cover has a cloth colour that follows its path, which differs from run to run.
+    assert.match((await order('색'))[0], /^(빨강|주황) – /)
     await order('저자')
     const titled = await order('제목')
     assert.match(titled[0], /^ㄷ/)
