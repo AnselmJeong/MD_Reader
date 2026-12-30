@@ -162,22 +162,22 @@ const ART_VARIETY = 2.8
 
 /** How varied the colours in part of a picture are: near 0 for a flat ground, about 1 for lettering on it, above 2 for most pictures. */
 function variety(pixels: ArrayLike<number>, width: number, x0: number, x1: number, y0: number, y1: number): number {
-  const counts = new Map<number, number>()
-  let total = 0
-  for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
-    const i = (y * width + x) * 4
-    const key = (pixels[i] >> 5) << 6 | (pixels[i + 1] >> 5) << 3 | pixels[i + 2] >> 5
-    counts.set(key, (counts.get(key) ?? 0) + 1)
-    total++
+  const counts = new Uint16Array(512)
+  for (let y = y0; y < y1; y++) for (let i = (y * width + x0) * 4, end = (y * width + x1) * 4; i < end; i += 4) {
+    counts[(pixels[i] >> 5) << 6 | (pixels[i + 1] >> 5) << 3 | pixels[i + 2] >> 5]++
   }
-  return [...counts.values()].reduce((sum, count) => sum - count / total * Math.log2(count / total), 0)
+  const total = (x1 - x0) * (y1 - y0)
+  let bits = 0
+  for (const count of counts) if (count) bits -= count / total * Math.log2(count / total)
+  return bits
 }
 
 /** How much of part of a picture is hard edges, as lettering has: the share of pixels that differ sharply from their neighbour. */
 function sharpness(pixels: ArrayLike<number>, width: number, x0: number, x1: number, y0: number, y1: number): number {
   let sharp = 0
   for (let y = y0; y < y1; y++) for (let i = (y * width + x0) * 4, end = (y * width + x1 - 1) * 4; i < end; i += 4) {
-    if (Math.hypot(pixels[i] - pixels[i + 4], pixels[i + 1] - pixels[i + 5], pixels[i + 2] - pixels[i + 6]) > 70) sharp++
+    const red = pixels[i] - pixels[i + 4], green = pixels[i + 1] - pixels[i + 5], blue = pixels[i + 2] - pixels[i + 6]
+    if (red * red + green * green + blue * blue > 70 * 70) sharp++
   }
   return sharp / ((x1 - x0) * (y1 - y0))
 }
