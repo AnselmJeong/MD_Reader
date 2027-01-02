@@ -302,6 +302,11 @@ app.whenReady().then(async () => {
     await shot('dark-3d-pen')
     assert.equal(await run(`!!document.querySelector('.selection-floating-menu')`), false, 'no menu with the pen')
     await marked('yellow')
+    press('E')
+    await pause(200)
+    await drag(await spot3d(15, 95, 225), await spot3d(15, 95, 250))
+    await wait(`!window.__mdReader3dStage.textureCache.doc.marks.get(15)?.some(m => m.style === 'yellow')`, 'erased')
+    await shot('dark-3d-eraser')
     console.log('PDF reader smoke passed')
     app.exit(0)
   } catch (error) {

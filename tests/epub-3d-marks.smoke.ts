@@ -133,6 +133,34 @@ app.whenReady().then(async () => {
     assert.ok(!(await saved()).some(({ text }) => text === 'burrowing'), 'the highlight is deleted')
     assert.equal(await ink('pink'), 1)
 
+    // The eraser (E): a drag takes away the highlights it crosses, a click the one under it, and no page turns.
+    press('E')
+    await wait(`document.querySelector('.epub-view-controls [aria-pressed="true"]')?.textContent === '지우개'`, 'eraser in hand')
+    const before = await saved()
+    await tap((await ends('monograph')).from)
+    await pause(300)
+    assert.deepEqual(await saved(), before, 'beside a highlight nothing is erased')
+    const first = await ends('Cryptophialus')
+    await drag({ x: first.from.x + 30, y: first.from.y - 40 }, { x: first.from.x + 30, y: first.from.y + 12 })
+    await shot('3d-eraser')
+    await pause(300)
+    assert.deepEqual((await saved()).map(({ style }) => style), ['pink'], 'only the crossed highlight is erased')
+    assert.equal(await ink('yellow'), 0, 'and it is gone from the page')
+    await tap(korean.from)
+    await pause(300)
+    assert.deepEqual(await saved(), [], 'a click erases too')
+    assert.equal(await run(`window.__mdReader3dStage.getCurrentPageIndex()`), 0, 'no page is turned with the eraser')
+    // Both are drawn again for the steps below.
+    press('H')
+    await wait(`!!document.querySelector('.pen-colors')`, 'the pen replaces the eraser')
+    await drag(korean.from, korean.to)
+    await pause(300)
+    await drag(latin.from, latin.to)
+    await pause(300)
+    assert.equal((await saved()).length, 2, 'drawn again')
+    press('Escape')
+    await wait(`!document.querySelector('.pen-colors')`, 'pen put down again')
+
     // 5. Search: over line breaks, in Korean also with spaces the book does not have, and in another chapter.
     const search = async (query: string, count: string) => {
       await run(`(() => { const i = document.querySelector('.pdf-search input'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, ${JSON.stringify(query)}); i.dispatchEvent(new Event('input', { bubbles: true })) })()`)

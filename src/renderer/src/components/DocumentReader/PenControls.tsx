@@ -13,24 +13,27 @@ const PEN_STYLES: Array<{ style: EpubAnnotationStyle; label: string }> = [
 ]
 
 export interface Pen {
-  /** What the pen in hand draws; null when there is none. */
+  tool: EpubAnnotationStyle | 'eraser' | null
+  /** What the pen in hand draws; null when there is none (or the eraser). */
   style: EpubAnnotationStyle | null
   toggle: () => void
+  toggleEraser: () => void
   choose: (style: EpubAnnotationStyle) => void
 }
 
-/** The highlighter of the 3D views: taken up and put down with the button or the H key (Esc also puts it down). */
+/** The highlighter (H) and the eraser (E) of the 3D views: taken up and put down with the button or the key (Esc also puts them down). */
 export function usePen(getStage: () => BookStage | null, isReady: boolean): Pen {
-  const [style, setStyle] = useState<EpubAnnotationStyle | null>(null)
+  const [tool, setTool] = useState<Pen['tool']>(null)
   const lastStyleRef = useRef<EpubAnnotationStyle>('yellow')
-  const choose = useCallback((next: EpubAnnotationStyle) => { lastStyleRef.current = next; setStyle(next) }, [])
-  const toggle = useCallback(() => setStyle(current => current ? null : lastStyleRef.current), [])
+  const choose = useCallback((next: EpubAnnotationStyle) => { lastStyleRef.current = next; setTool(next) }, [])
+  const toggle = useCallback(() => setTool(current => current && current !== 'eraser' ? null : lastStyleRef.current), [])
+  const toggleEraser = useCallback(() => setTool(current => current === 'eraser' ? null : 'eraser'), [])
   const getStageRef = useRef(getStage)
   getStageRef.current = getStage
 
   useEffect(() => {
-    if (isReady) getStageRef.current()?.setPen(style && inkColor(style))
-  }, [isReady, style])
+    if (isReady) getStageRef.current()?.setTool(tool && tool !== 'eraser' ? { ink: inkColor(tool) } : tool)
+  }, [isReady, tool])
 
   useEffect(() => {
     if (!isReady) return
@@ -39,13 +42,23 @@ export function usePen(getStage: () => BookStage | null, isReady: boolean): Pen 
       const target = event.target as HTMLElement | null
       if (isReaderInteractionBlocked(getStageRef.current()?.getDomElement() ?? null) || target?.closest('input, textarea, select, [contenteditable="true"]')) return
       if (event.code === 'KeyH') { event.preventDefault(); toggle() }
-      else if (event.key === 'Escape' && style) { event.preventDefault(); setStyle(null) }
+      else if (event.code === 'KeyE') { event.preventDefault(); toggleEraser() }
+      else if (event.key === 'Escape' && tool) { event.preventDefault(); setTool(null) }
     }
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [isReady, style, toggle])
+  }, [isReady, toggle, toggleEraser, tool])
 
-  return { style, toggle, choose }
+  return { tool, style: tool === 'eraser' ? null : tool, toggle, toggleEraser, choose }
+}
+
+/** Steps of a stroke between two screen points, close enough not to jump over a line of text. */
+export function strokeSteps(from: { clientX: number; clientY: number }, to: { clientX: number; clientY: number }) {
+  const count = Math.max(1, Math.min(40, Math.ceil(Math.hypot(to.clientX - from.clientX, to.clientY - from.clientY) / 8)))
+  return Array.from({ length: count }, (_, index) => {
+    const part = (index + 1) / count
+    return { clientX: from.clientX + (to.clientX - from.clientX) * part, clientY: from.clientY + (to.clientY - from.clientY) * part }
+  })
 }
 
 export function PenControls({ pen }: { pen: Pen }) {
@@ -61,6 +74,7 @@ export function PenControls({ pen }: { pen: Pen }) {
           ))}
         </span>
       )}
+      <button onClick={pen.toggleEraser} aria-pressed={pen.tool === 'eraser'} className={pen.tool === 'eraser' ? 'active' : ''} title="지우개 들기, 놓기 (E)">지우개</button>
     </>
   )
 }
