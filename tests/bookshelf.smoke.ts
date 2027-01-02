@@ -44,6 +44,8 @@ app.whenReady().then(async () => {
   const run = (code: string) => win.webContents.executeJavaScript(code)
   const pause = (ms: number) => new Promise(r => setTimeout(r, ms))
   const wait = async (code: string, label: string, tries = 300) => { for (let i = 0; i < tries; i++) { if (await run(code)) return; await pause(50) } throw new Error('Timed out: ' + label) }
+  /** Without a graphics card, animations can take longer than they are told to: ask until they are there. */
+  const settled = async <T>(read: () => Promise<T>, done: (value: T) => boolean) => { let value = await read(); for (let i = 0; i < 60 && !done(value); i++) { await pause(50); value = await read() } return value }
   const card = (file: string) => `document.querySelector('.book-card[data-path=${JSON.stringify(file)}]')`
   const pick = async (file: string) => { await run(`${card(file)}.querySelector('.book-open').click()`); await wait(`${card(file)}.dataset.out === ''`, 'the book is taken out') }
   const read = () => run(`document.querySelector('.detail-read').click()`)
@@ -86,7 +88,8 @@ app.whenReady().then(async () => {
     const at = await run(`(() => { const r = ${card(books[8])}.getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.bottom - 3) } })()`)
     win.webContents.sendInputEvent({ type: 'mouseMove', ...at })
     await pause(700)
-    assert.deepEqual([await lift(books[8]), await lift(books[7]), await lift(books[6])], [-9, -3, 0])
+    const lifts = async () => { win.webContents.sendInputEvent({ type: 'mouseMove', ...at }); return [await lift(books[8]), await lift(books[7]), await lift(books[6])] }
+    assert.deepEqual(await settled(lifts, value => value.join() === '-9,-3,0'), [-9, -3, 0])
     assert.ok(await run(`document.elementFromPoint(${at.x}, ${at.y}).closest('.book-open') === ${card(books[8])}.querySelector('.book-open')`), 'its lower edge can still be clicked')
     await shot('hover')
     win.webContents.sendInputEvent({ type: 'mouseMove', x: 5, y: 400 })
@@ -111,7 +114,7 @@ app.whenReady().then(async () => {
     assert.equal(await run(`document.documentElement.dataset.lamp`), 'on')
     await run(`document.querySelector('.shelf-lamp').click()`); await pause(700)
     assert.equal(await run(`document.documentElement.dataset.lamp`), 'off')
-    assert.match(await glow(), /brightness\(0\.44\)/)
+    assert.match(await settled(glow, value => value.includes('brightness(0.44)')), /brightness\(0\.44\)/)
     assert.equal(await run(`JSON.parse(localStorage.getItem('md-reader-layout')).state.lampOn`), false)
     await shot('lamp-off')
     await run(`document.querySelector('.rail-lamp').click()`); await pause(700)
@@ -122,7 +125,8 @@ app.whenReady().then(async () => {
       await run(`[...document.querySelectorAll('.shelf-order button')].find(b => b.textContent === ${JSON.stringify(name)}).click()`)
       await pause(150)
       assert.equal(await run(`document.querySelectorAll('.book-card').length`), files.length, name)
-      assert.ok(await run(`[...document.querySelectorAll('.shelf-books')].every(s => s.scrollWidth <= s.clientWidth + 1)`), 'the shelf is whole by ' + name)
+      const whole = () => run(`[...document.querySelectorAll('.shelf-books')].every(s => s.scrollWidth <= s.clientWidth + 1)`)
+      assert.ok(await settled(whole, Boolean), 'the shelf is whole by ' + name)
       await shot('by-' + name)
       return run(`[...document.querySelectorAll('.shelf-plate')].map(p => p.textContent)`) as Promise<string[]>
     }
@@ -211,7 +215,7 @@ app.whenReady().then(async () => {
     await run(`(() => { const e = document.querySelector('[aria-label="서가 검색"]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(e, ''); e.dispatchEvent(new Event('input', { bubbles: true })) })()`)
     for (const width of [1200, 900, 700]) {
       win.setSize(width, 900); await pause(300)
-      assert.ok(await run(`(() => { const w = document.querySelector('.home-workspace'); return w.scrollWidth <= w.clientWidth + 1 && [...document.querySelectorAll('.shelf-books')].every(s => s.scrollWidth <= s.clientWidth + 1) })()`), 'nothing sticks out at ' + width)
+      assert.ok(await settled(() => run(`(() => { const w = document.querySelector('.home-workspace'); return w.scrollWidth <= w.clientWidth + 1 && [...document.querySelectorAll('.shelf-books')].every(s => s.scrollWidth <= s.clientWidth + 1) })()`), Boolean), 'nothing sticks out at ' + width)
       if (width === 900) await shot('narrow')
     }
     console.log('Bookshelf smoke passed')

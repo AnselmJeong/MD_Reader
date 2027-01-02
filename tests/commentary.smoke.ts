@@ -68,6 +68,8 @@ app.whenReady().then(async () => {
     const table = await run(`(()=>{const t=(${source}).querySelector('table');const s=getComputedStyle(t);return {client:t.clientWidth,scroll:t.scrollWidth,top:s.borderTopWidth,bottom:s.borderBottomWidth,header:getComputedStyle(t.querySelector('th')).borderBottomWidth,cells:Array.from(t.querySelectorAll('td')).map(e=>e.getBoundingClientRect().width)}})()`)
     assert.ok(table.scroll > table.client, JSON.stringify(table)); assert.equal(table.top,'2px'); assert.equal(table.bottom,'2px');assert.equal(table.header,'1px');assert.ok(table.cells.every((n:number)=>n>=100))
     fs.writeFileSync(path.resolve('.tmp/commentary-table-2p.png'), (await win.webContents.capturePage()).toPNG())
+    // EPUB.js draws the page again shortly after a book opens, and that closes the dialog.
+    await run(`new Promise(resolve=>{let frame,since=performance.now();const look=()=>{const now=document.querySelector('.epub-render-surface iframe');if(now!==frame){frame=now;since=performance.now()}if(frame&&performance.now()-since>1500)resolve();else setTimeout(look,50)};look()})`)
     await click('표 크게 보기 ↗')
     await wait(`!!document.querySelector('.epub-table-dialog[open] iframe')`)
     await new Promise(r=>setTimeout(r,500))

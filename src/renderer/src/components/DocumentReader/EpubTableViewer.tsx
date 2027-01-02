@@ -31,22 +31,28 @@ function tableDocument(table: HTMLTableElement) {
 export function EpubTableViewer({ sections }: { sections: CommentarySection[] }) {
   const [selected, setSelected] = useState<HTMLTableElement | null>(null)
   const dialog = useRef<HTMLDialogElement>(null)
+  const [choices, setChoices] = useState<HTMLTableElement[]>([])
   const tables = useMemo(() => sections.flatMap(section => Array.from(section.contents.document.querySelectorAll('table'))), [sections])
   const html = useMemo(() => selected ? tableDocument(selected) : '', [selected])
   useEffect(() => { if (selected) dialog.current?.showModal(); else dialog.current?.close() }, [selected])
   useEffect(() => { setSelected(null) }, [sections])
   if (!tables.length) return null
   return <>
-    <button className="epub-table-expand" data-commentary-ui="true" onClick={() => setSelected(tables.find(table => {
-      const frame = table.ownerDocument.defaultView?.frameElement
-      if (!frame) return false
-      const rect = table.getBoundingClientRect()
-      return rect.right > 0 && rect.left < frame.clientWidth
-    }) ?? tables[0])}>표 크게 보기 ↗</button>
+    <button className="epub-table-expand" data-commentary-ui="true" onClick={() => {
+      // EPUB.js may have drawn the chapter again since: a table of a removed page has no window.
+      const live = tables.filter(table => table.ownerDocument.defaultView)
+      setChoices(live)
+      setSelected(live.find(table => {
+        const frame = table.ownerDocument.defaultView!.frameElement
+        if (!frame) return false
+        const rect = table.getBoundingClientRect()
+        return rect.right > 0 && rect.left < frame.clientWidth
+      }) ?? live[0] ?? null)
+    }}>표 크게 보기 ↗</button>
     <dialog ref={dialog} className="epub-table-dialog" data-commentary-ui="true" onCancel={event => { event.preventDefault(); setSelected(null) }}>
       <header><strong>표 크게 보기</strong>
-        {tables.length > 1 && <select aria-label="표 선택" value={tables.indexOf(selected!)} onChange={event => setSelected(tables[Number(event.target.value)])}>
-          {tables.map((table, index) => <option key={index} value={index}>{table.caption?.textContent || `표 ${index + 1}`}</option>)}
+        {choices.length > 1 && <select aria-label="표 선택" value={choices.indexOf(selected!)} onChange={event => setSelected(choices[Number(event.target.value)])}>
+          {choices.map((table, index) => <option key={index} value={index}>{table.caption?.textContent || `표 ${index + 1}`}</option>)}
         </select>}
         <button onClick={() => setSelected(null)}>닫기</button>
       </header>

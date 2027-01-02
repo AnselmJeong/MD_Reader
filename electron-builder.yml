@@ -9,8 +9,22 @@ files:
   - out/renderer/**/*
   - package.json
   - docs/design/licenses/**/*
+  # Only needed to compile better-sqlite3, which comes ready-made.
+  - "!node_modules/better-sqlite3/{deps,src}/**"
+  - "!node_modules/node-addon-api/**"
+# better-sqlite3 has Node-API binaries that any Electron version loads, so nothing is compiled.
+npmRebuild: false
+# Chromium's own texts (menus, messages). The Mac names are en and ko, elsewhere en-US.
+electronLanguages:
+  - en
+  - en-US
+  - ko
 mac:
   target: dmg
+  files:
+    # A list with exclusions only would put the whole repository in the app.
+    - package.json
+    - "!node_modules/better-sqlite3/prebuilds/{linux,linuxmusl,win32}-*.node"
   icon: build/icon.png
   category: public.app-category.productivity
   identity: null
