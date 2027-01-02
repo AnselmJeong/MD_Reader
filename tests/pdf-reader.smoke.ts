@@ -73,7 +73,7 @@ app.whenReady().then(async () => {
   const menu = () => wait(`!!document.querySelector('.selection-floating-menu:not(.epub-annotation-menu)')`, 'selection menu')
   const noMenu = () => wait(`!document.querySelector('.selection-floating-menu')`, 'menus closed')
   const menuClick = (label: string) => run(`Array.from(document.querySelectorAll('.selection-floating-menu button')).find(b => b.textContent.trim() === ${JSON.stringify(label)} || b.title === ${JSON.stringify(label)}).click()`)
-  const copied = async () => { clipboard.clear(); await menuClick('Copy'); for (let i = 0; i < 40 && !clipboard.readText(); i++) await pause(50); return clipboard.readText() }
+  const copied = async () => { await clipboard.clear(); await menuClick('Copy'); for (let i = 0; i < 40 && !(await clipboard.readText()); i++) await pause(50); return clipboard.readText() }
   const searchFor = async (query: string, count: string) => {
     if (!(await run(`!!document.querySelector('.pdf-search')`))) win.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'F', modifiers: ['control'] })
     await wait(`document.activeElement?.closest('.pdf-search') != null`, 'search box focused')
