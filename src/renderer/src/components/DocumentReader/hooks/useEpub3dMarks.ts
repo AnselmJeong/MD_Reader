@@ -93,12 +93,12 @@ export function useEpub3dMarks({ tab, adapter, layoutVersion, leftPage, chapterL
     return range ? [{ ...highlight, range }] : []
   }), [highlights, rangeOf, spineOfPosition])
 
-  /** The highlight at a point of a page (logical page coordinates), the latest one on top. */
-  const highlightAt = useCallback((pageIndex: number, x: number, y: number): { cfiRange: string; range: TextRange } | null => {
-    if (!adapter) return null
+  /** The highlights at a point of a page (logical page coordinates), the latest one first. */
+  const highlightsAt = useCallback((pageIndex: number, x: number, y: number): Array<{ cfiRange: string; range: TextRange }> => {
+    if (!adapter) return []
     const isUnder = (range: TextRange) => adapter.getRangeRects(range.spineIndex, range.start, range.end).get(pageIndex)
       ?.some(rect => x >= rect.x && x <= rect.x + rect.width && y >= rect.y && y <= rect.y + rect.height)
-    return highlightsIn(adapter.getPageSpine(pageIndex)).reverse().find(({ range }) => isUnder(range)) ?? null
+    return highlightsIn(adapter.getPageSpine(pageIndex)).reverse().filter(({ range }) => isUnder(range))
   }, [adapter, highlightsIn])
 
   // ─── Search ───
@@ -188,5 +188,5 @@ export function useEpub3dMarks({ tab, adapter, layoutVersion, leftPage, chapterL
     draw()
   }, [draw])
 
-  return { addHighlight, deleteHighlight, highlightAt, setStroke, search }
+  return { addHighlight, deleteHighlight, highlightsAt, setStroke, search }
 }

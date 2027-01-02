@@ -21,7 +21,7 @@ import { dressBook, isFirstOpening, openBook, useBookOpening3d } from './hooks/u
 import { useEpub3dMarks } from './hooks/useEpub3dMarks'
 import { AnnotationMenu } from './AnnotationMenu'
 import { BookSearchPanel } from './BookSearchPanel'
-import { PenControls, usePen } from './PenControls'
+import { PenControls, strokeSteps, usePen } from './PenControls'
 import { TextSelectionMenu } from './TextSelectionMenu'
 import { ImageDialog } from './EpubImageViewer'
 import type { EpubImage } from './utils/epubImages'
@@ -33,7 +33,7 @@ import { TocPanel } from './TocPanel'
 
 // The 3D view is for relaxed reading: pages turn like a hardcover book and coach cards appear over
 // it. Text can be selected (a drag that starts on the text) for Ask AI, a coach card, a highlight or
-// a copy, marked with a highlighter pen, and searched. Notes stay in 2D; switching keeps the
+// a copy, marked with a highlighter pen, wiped clean with an eraser, and searched. Notes stay in 2D; switching keeps the
 // reading position.
 
 const DISPLAY: Omit<DisplaySettings, 'theme' | 'lampOn'> = {
@@ -420,7 +420,7 @@ export function Epub3DView({ tab }: { tab: EpubDocumentTab }) {
     const isVisible = stage.getLayoutMode() === 'single' ? page === current : Math.floor(page / 2) === Math.floor(current / 2)
     if (!isVisible) stage.goToPage(page, false)
   }, [])
-  const { addHighlight, deleteHighlight, highlightAt, setStroke, search } = useEpub3dMarks({
+  const { addHighlight, deleteHighlight, highlightsAt, setStroke, search } = useEpub3dMarks({
     tab, adapter, layoutVersion, leftPage, chapterLabelOf: labelOf, repaint, reveal
   })
   const pen = usePen(() => stageRef.current, status === 'ready')
@@ -541,9 +541,29 @@ export function Epub3DView({ tab }: { tab: EpubDocumentTab }) {
     return { spineIndex: anchor.spineIndex, start: Math.min(anchor.offset, offset), end: Math.max(anchor.offset, offset) }
   }, [caretAt])
 
+  const highlightsUnder = (point: { clientX: number; clientY: number }) => {
+    const pick = stageRef.current?.pickPage(point.clientX, point.clientY)
+    return pick ? highlightsAt(pick.pageIndex, pick.u * LOGICAL_PAGE_WIDTH, (1 - pick.v) * LOGICAL_PAGE_HEIGHT) : []
+  }
+  /** The eraser takes away every highlight it touches, whole. */
+  const eraseAt = (points: Array<{ clientX: number; clientY: number }>) => {
+    for (const cfiRange of new Set(points.flatMap(highlightsUnder).map(highlight => highlight.cfiRange))) deleteHighlight(cfiRange)
+  }
+  const erasedToRef = useRef<PointerEvent | null>(null)
+
   selectionGestureRef.current = {
-    canStart: (event) => status === 'ready' && caretAt(event.clientX, event.clientY, false) != null,
+    // The eraser wipes from anywhere on a page; other drags from beside the text turn it.
+    canStart: (event) => status === 'ready' && (pen.tool === 'eraser'
+      ? stageRef.current?.pickPage(event.clientX, event.clientY) != null
+      : caretAt(event.clientX, event.clientY, false) != null),
     update: (start, event) => {
+      if (pen.tool === 'eraser') {
+        if (!erasedToRef.current) { setOpenHighlight(null); coach.hide() }
+        const from = erasedToRef.current ?? start
+        eraseAt([from, ...strokeSteps(from, event)])
+        erasedToRef.current = event
+        return
+      }
       let drag = dragRef.current
       if (!drag) {
         const anchor = caretAt(start.clientX, start.clientY, true)
@@ -566,6 +586,7 @@ export function Epub3DView({ tab }: { tab: EpubDocumentTab }) {
       })
     },
     end: (event) => {
+      erasedToRef.current = null
       const drag = dragRef.current
       dragRef.current = null
       if (!drag) return
@@ -601,22 +622,23 @@ export function Epub3DView({ tab }: { tab: EpubDocumentTab }) {
   const [openHighlight, setOpenHighlight] = useState<{ cfiRange: string; rect: DOMRect } | null>(null)
   const openHighlightRef = useRef(openHighlight)
   openHighlightRef.current = openHighlight
-  const highlightUnder = (event: PointerEvent) => {
-    const pick = stageRef.current?.pickPage(event.clientX, event.clientY)
-    return pick ? highlightAt(pick.pageIndex, pick.u * LOGICAL_PAGE_WIDTH, (1 - pick.v) * LOGICAL_PAGE_HEIGHT) : null
-  }
 
   // A tap with text selected only clears the selection; a tap on an underline opens its card, one
   // on a highlight its menu; a tap on a figure opens it enlarged. With the pen in hand a tap marks
-  // a word. Anywhere else on the pages, a tap turns the page.
+  // a word, with the eraser it takes a highlight away. Anywhere else on the pages, a tap turns the page.
   tapBlockedRef.current = (event) => {
+    if (pen.tool === 'eraser') {
+      setOpenHighlight(null)
+      eraseAt([event])
+      return true
+    }
     if (selectionRef.current || paintedRef.current || openHighlightRef.current) {
       clearSelection()
       setOpenHighlight(null)
       return true
     }
     if (pen.style || hoverHitRef.current(event.clientX, event.clientY) == null) {
-      const highlight = highlightUnder(event)
+      const highlight = highlightsUnder(event)[0]
       const rect = highlight && rangeClientRect(highlight.range)
       if (rect) {
         coach.hide()
@@ -644,7 +666,7 @@ export function Epub3DView({ tab }: { tab: EpubDocumentTab }) {
   // (A relayout also clears what the adapter had painted.)
   useEffect(() => { paintedRef.current = null; setSelection(null) }, [layoutVersion])
   useEffect(() => { setOpenHighlight(null) }, [info.page, layoutVersion])
-  useEffect(() => { clearSelection() }, [info.page, pen.style, theme]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { clearSelection() }, [info.page, pen.tool, theme]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // A press anywhere else (the chat, the toolbar) closes the menu, as in 2D.
   useEffect(() => {

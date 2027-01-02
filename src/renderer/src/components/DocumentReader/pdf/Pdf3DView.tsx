@@ -13,7 +13,7 @@ import { CoachHoverCard, CoachPendingCard } from '../CoachCard'
 import { CoachIntakeDialog } from '../CoachIntakeDialog'
 import { CoachRail } from '../CoachRail'
 import { dressBook, isFirstOpening, openBook, useBookOpening3d } from '../hooks/useBookOpening3d'
-import { PenControls, usePen } from '../PenControls'
+import { PenControls, strokeSteps, usePen } from '../PenControls'
 import { ReadingPaneFooter, ReadingPaneHeader, ReadingSensesPanel } from '../ReadingChrome'
 import { closePdfEngine, createPdfEngine, pdfBuffer } from './pdfEngine'
 import { pdfTitle } from './pdfOutline'
@@ -68,7 +68,7 @@ export function Pdf3DView({ tab }: { tab: PdfDocumentTab }) {
     const gestures = new GestureController(stage, {
       isTapBlocked: event => gestureRef.current.tap(gestureRef.current.pointAt(event)),
       selection: {
-        canStart: event => gestureRef.current.isOnText(gestureRef.current.pointAt(event)),
+        canStart: event => gestureRef.current.canStart(gestureRef.current.pointAt(event)),
         update: (start, event) => gestureRef.current.drag(start, event),
         end: event => gestureRef.current.release(event)
       }
@@ -149,12 +149,26 @@ export function Pdf3DView({ tab }: { tab: PdfDocumentTab }) {
     const point = dragRef.current && gestureRef.current.pointAt(dragRef.current.last)
     if (point) gestureRef.current.extendSelection(point)
   }
+  const erasedToRef = useRef<PointerEvent | null>(null)
+  const isErasing = pen.tool === 'eraser'
   const gestures = {
     ...marks, pointAt,
+    // The eraser wipes from anywhere on a page; other drags from beside the text turn it.
+    canStart: (point: PagePoint | null) => isErasing ? point !== null : marks.isOnText(point),
     hover: coach.hover,
     // A click on a card's words does not turn the page: the pointer has opened the card.
-    tap: (point: PagePoint | null) => marks.tap(point) || Boolean(coach.markAt(point)),
+    tap: (point: PagePoint | null) => {
+      if (isErasing) { marks.eraseAt(point ? [point] : []); return true }
+      return marks.tap(point) || Boolean(coach.markAt(point))
+    },
     drag: (start: { clientX: number; clientY: number }, event: PointerEvent) => {
+      if (isErasing) {
+        if (!erasedToRef.current) coach.hide()
+        const from = erasedToRef.current ?? start
+        marks.eraseAt([from, ...strokeSteps(from, event)].flatMap(at => pointAt(at) ?? []))
+        erasedToRef.current = event
+        return
+      }
       if (!dragRef.current) {
         const point = pointAt(start)
         if (!point) return
@@ -167,6 +181,7 @@ export function Pdf3DView({ tab }: { tab: PdfDocumentTab }) {
       drag.frame ||= requestAnimationFrame(() => { drag.frame = 0; if (dragRef.current === drag) extend() })
     },
     release: (event: PointerEvent | null) => {
+      erasedToRef.current = null
       if (!dragRef.current) return
       cancelAnimationFrame(dragRef.current.frame)
       if (event) { dragRef.current.last = event; extend() }
