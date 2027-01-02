@@ -111,17 +111,19 @@ export function usePdfMarks(tab: PdfDocumentTab, pdf: OpenPdf | null, currentPag
     finishSelection()
   }, [finishSelection, select, text])
 
+  const highlightsAt = useCallback((point: PagePoint) => highlights.filter(item => text?.rects(item.span, point.page).some(({ origin, size }) =>
+    point.x >= origin.x && point.x <= origin.x + size.width && point.y >= origin.y && point.y <= origin.y + size.height)), [highlights, text])
+
   /** A click: closes the selection, or opens the menu of the highlight under it. True if it did either. */
   const tap = useCallback((point: PagePoint | null): boolean => {
     const wasOpen = spanRef.current !== null || openHighlight !== null
     clearSelection()
     setOpenHighlight(null)
-    const under = point && highlights.findLast(item => text?.rects(item.span, point.page).some(({ origin, size }) =>
-      point.x >= origin.x && point.x <= origin.x + size.width && point.y >= origin.y && point.y <= origin.y + size.height))
+    const under = point && highlightsAt(point).at(-1)
     if (under) setOpenHighlight(under.span)
     else if (penStyle && point && !wasOpen) selectUnit('word', point)
     return wasOpen || Boolean(under) || penStyle !== null
-  }, [clearSelection, highlights, openHighlight, penStyle, selectUnit, text])
+  }, [clearSelection, highlightsAt, openHighlight, penStyle, selectUnit])
 
   useEffect(() => { clearSelection(); setOpenHighlight(null) }, [clearSelection, placeKey, text])
 
@@ -129,14 +131,20 @@ export function usePdfMarks(tab: PdfDocumentTab, pdf: OpenPdf | null, currentPag
     if (span && selectedText) addHighlight(span, selectedText, style)
   }, [addHighlight, selectedText, span])
 
-  const deleteHighlight = useCallback(() => {
-    if (!openHighlight) return
-    const cfiRange = spanKey(openHighlight)
+  const removeHighlight = useCallback((target: TextSpan) => {
+    const cfiRange = spanKey(target)
     setHighlights(current => current.filter(item => spanKey(item.span) !== cfiRange))
     setOpenHighlight(null)
     void window.api.epub.deleteAnnotation({ documentId: tab.documentHash, cfiRange })
       .catch(cause => console.error('[PDF] Failed to delete the highlight:', cause))
-  }, [openHighlight, tab.documentHash])
+  }, [tab.documentHash])
+  const deleteHighlight = useCallback(() => { if (openHighlight) removeHighlight(openHighlight) }, [openHighlight, removeHighlight])
+  /** The eraser takes away every highlight it touches, whole. */
+  const eraseAt = useCallback((points: PagePoint[]) => {
+    clearSelection()
+    setOpenHighlight(null)
+    for (const item of new Set(points.flatMap(highlightsAt))) removeHighlight(item.span)
+  }, [clearSelection, highlightsAt, removeHighlight])
 
   // ─── Search ───
   const { showSearch, setShowSearch } = useUIStore()
@@ -257,7 +265,7 @@ export function usePdfMarks(tab: PdfDocumentTab, pdf: OpenPdf | null, currentPag
     text, span,
     marksOn, watchPages, followPages,
     isOnText, beginSelection, extendSelection, finishSelection, selectUnit, tap,
-    clearSelection, highlightSelection, deleteHighlight, selectedText,
+    clearSelection, highlightSelection, deleteHighlight, eraseAt, selectedText,
     selectionBox: selectedText ? boxOf(span) : null,
     highlightBox: boxOf(openHighlight),
     search: { open: showSearch, query, setQuery, matches, active, stepMatch, goToMatch, close: closeSearch }

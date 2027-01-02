@@ -15,7 +15,7 @@ import {
   type CurvePoint
 } from './bookGeometry';
 import { Desk } from './desk';
-import { HighlighterPen } from './highlighterPen';
+import { Eraser, HighlighterPen } from './handTools';
 import { ensureProfileSegments } from './leafMesh';
 import {
   createPaperMaterial,
@@ -131,8 +131,8 @@ export class BookStage {
   private zoomResTimer: number | null = null;
 
   private opening: Opening | null = null;
-  private pen: HighlighterPen | null = null;
-  /** Where the pointer is over the canvas, for the pen; null when it is elsewhere. */
+  private tool: HighlighterPen | Eraser | null = null;
+  /** Where the pointer is over the canvas, for the tool in hand; null when it is elsewhere. */
   private pointer: { x: number; y: number; isDown: boolean } | null = null;
 
   // Render loop & performance tracking
@@ -467,38 +467,34 @@ export class BookStage {
     else this.rebuildBookThickness(this.turnAnimator.getLogicalSpread());
   }
 
-  // ─── Pen and page corners: both follow the pointer ───
+  // ─── Pen, eraser and page corners: they follow the pointer ───
 
-  /** Puts a highlighter in the reader's hand, or takes it away (null). */
-  public setPen(color: string | null): void {
-    if (color === null) {
-      if (this.pen) {
-        this.scene.remove(this.pen.group);
-        this.pen.dispose();
-        this.pen = null;
-      }
-      this.renderer.domElement.style.cursor = '';
-    } else {
-      if (!this.pen) {
-        this.pen = new HighlighterPen();
-        this.scene.add(this.pen.group);
-      }
-      this.pen.setColor(color);
-      this.turnAnimator.dropPeek();
+  /** Puts a highlighter of some ink colour, or the eraser, in the reader's hand, or takes it away (null). */
+  public setTool(tool: { ink: string } | 'eraser' | null): void {
+    if (this.tool) {
+      this.scene.remove(this.tool.group);
+      this.tool.dispose();
+      this.tool = null;
     }
+    if (tool) {
+      this.tool = tool === 'eraser' ? new Eraser() : new HighlighterPen();
+      if (this.tool instanceof HighlighterPen && tool !== 'eraser') this.tool.setColor(tool.ink);
+      this.scene.add(this.tool.group);
+      this.turnAnimator.dropPeek();
+    } else this.renderer.domElement.style.cursor = '';
     this.requestRender();
   }
 
   private trackPointer = (event: PointerEvent): void => {
     this.pointer = { x: event.clientX, y: event.clientY, isDown: (event.buttons & 1) === 1 };
-    if (this.pen) this.requestRender();
+    if (this.tool) this.requestRender();
     else if (event.type === 'pointermove' && event.buttons === 0) this.liftCornerAt(event);
   };
 
   private losePointer = (): void => {
     this.pointer = null;
     const isLifted = this.turnAnimator.releaseCorner();
-    if (this.pen || isLifted) this.requestRender();
+    if (this.tool || isLifted) this.requestRender();
   };
 
   /** The outer corners of the pages lift under the pointer: a click there turns the page. */
@@ -513,16 +509,16 @@ export class BookStage {
     if (isChanged) this.requestRender();
   }
 
-  /** Keeps the pen on the page under the pointer; beside the pages there is only the pointer. */
-  private stepPen(dt: number): boolean {
-    if (!this.pen) return false;
+  /** Keeps the tool on the page under the pointer; beside the pages there is only the pointer. */
+  private stepTool(dt: number): boolean {
+    if (!this.tool) return false;
     const point = this.pointer && !this.isTurning() ? this.castPointer(this.pointer.x, this.pointer.y)[0]?.point : undefined;
     this.renderer.domElement.style.cursor = point ? 'none' : '';
     if (!point) {
-      this.pen.group.visible = false;
+      this.tool.group.visible = false;
       return false;
     }
-    return this.pen.follow(point, this.pointer!.isDown, this.zoom, dt);
+    return this.tool.follow(point, this.pointer!.isDown, this.zoom, dt);
   }
 
   public onDocumentRelayout(newPageIndex: number): void {
@@ -1039,7 +1035,7 @@ export class BookStage {
     // A closed book lies in the middle of what is seen, and moves over as it opens
     const closed = this.opening ? 1 - easeInOut(Math.min(1, (this.opening.time ?? 0) / COVER_S)) : 0;
     this.bookGroup.position.x = (this.currentCamX - PAGE_W / 2) * closed;
-    const isPenMoving = this.stepPen(dt);
+    const isToolMoving = this.stepTool(dt);
     const isLampChanging = this.stepLamp(dt);
 
     // 3. Render
@@ -1060,7 +1056,7 @@ export class BookStage {
 
     // On-Demand Render Loop: sleep completely when settled to save GPU/battery
     const isOpening = this.opening !== null && this.opening.time !== null;
-    if (isTurning || isOpening || isPenMoving || isLampChanging || cameraMoving || this.needsRender) {
+    if (isTurning || isOpening || isToolMoving || isLampChanging || cameraMoving || this.needsRender) {
       this.rafId = requestAnimationFrame(this.tick);
     }
   };
@@ -1071,7 +1067,7 @@ export class BookStage {
     if (this.zoomResTimer !== null) window.clearTimeout(this.zoomResTimer);
     this.turnAnimator.dispose();
     this.desk.dispose();
-    this.pen?.dispose();
+    this.tool?.dispose();
     this.hardcover.dispose();
     for (const material of [this.liningMaterial, this.headbandMaterial]) {
       material.map?.dispose();
