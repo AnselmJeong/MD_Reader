@@ -12,7 +12,7 @@ import {
 import { searchCommentaryNotes } from './commentary-service'
 import { getAgentMemorySettings } from './agent-memory-settings'
 import { COACH_PROFILE_SECTION, replaceUserSection } from './agent-memory-files'
-import { checkHindsightHealth, recallHindsight, retainHindsightMemory } from './hindsight-client'
+import { checkHindsightHealth, recallHindsight, readingConnections, retainHindsightMemory } from './hindsight-client'
 import {
   applyCoachEvent, buildCoachDeckPrompt, earlierCardsInText, withEarlierCards, type CoachEarlierCard, COACH_IMAGE_KEY_VERSION, buildSelectionCardPrompt, COACH_USER_PART, sameCardPlace, sanitizeCardPosition, coachImageKey, parseSelectionCard, type CoachCard, type CoachSelectionCardRequest, coachDeckCacheInput, coachHash, coachTermKey, EMPTY_COACH_PROFILE, nextReviewInterval, parseCoachDeck, sanitizePreferences,
   summarizeCoachProfile, type CoachChapterLinks, type CoachLinksRequest, type CoachMemoryLinks, type CoachPersonalLink, type CoachReviewItem, type CoachReviewRequest,
@@ -535,16 +535,16 @@ export function getCoachLinks(request: CoachLinksRequest): CoachChapterLinks {
 
 const pendingLinks = new Map<string, Promise<CoachMemoryLinks>>()
 
-/** "Connector"  items from long-term memory (Hindsight recall), cached for a week per chapter. */
+/** "Connector"  items from long-term memory (Hindsight recall), only for the current chapter, with short negative caching. */
 export async function getCoachMemoryLinks(request: CoachLinksRequest): Promise<CoachMemoryLinks> {
   const decks = decksFor(request)
   const settings = getAgentMemorySettings()
   if (!settings.enabled || !settings.runtimeInjectionEnabled || !decks.length) return { status: 'off', items: [] }
-  const cacheKey = 'reading-insight:v2:' + createHash('sha256').update(JSON.stringify([
+  const cacheKey = 'reading-insight:v3:' + createHash('sha256').update(JSON.stringify([
     settings.hindsightBaseUrl, settings.hindsightBankId, request.bookTitle, request.chapterTitle, decks.map(deck => deck.key)
   ])).digest('hex')
   const cached = readKv<{ at: number; items: string[] } | null>(cacheKey, null)
-  if (cached && Date.now() - cached.at < 7 * 86400000) return { status: 'ok', items: cached.items }
+  if (cached && Date.now() - cached.at < (cached.items.length ? 86400000 : 10 * 60000)) return { status: 'ok', items: cached.items }
   const pending = pendingLinks.get(cacheKey)
   if (pending) return pending
   const work = (async (): Promise<CoachMemoryLinks> => {
@@ -557,8 +557,8 @@ export async function getCoachMemoryLinks(request: CoachLinksRequest): Promise<C
       'Need: what this reader read, asked or concluded before that connects to these topics (other books, research interests).'
     ].join('\n')
     try {
-      const results = await recallHindsight(settings, query, 1)
-      const items = results.map(item => [item.metadata?.document_title, item.metadata?.chapter_label, excerpt(item.memory, 400)].filter(Boolean).join(' · ')).filter(Boolean)
+      const results = await recallHindsight(settings, query, 9)
+      const items = readingConnections(results, request.bookTitle)
       writeKv(cacheKey, { at: Date.now(), items })
       return { status: 'ok', items }
     } catch (error) {

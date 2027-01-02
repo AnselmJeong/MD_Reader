@@ -1,5 +1,15 @@
 # Ollama Cloud + Web Search Restructuring Plan
 
+## 2026-09-13: TinyFish English literature search correction
+
+- Translate the question, title, and selected passage into a concise English search query using the selected chat model before calling TinyFish. Preserve names, dates, and scientific terminology; prefer scholarly and primary sources for research questions.
+- Validate generated queries and retry invalid output once within a bounded, cancellable preparation step. Never fall back to the original Korean query when translation fails.
+- Set TinyFish's documented `language=en` parameter explicitly. Keep the answer language independent of the search language.
+- Verify Korean/mixed-language input, invalid translations, failure/cancellation, and the actual outgoing TinyFish URL with mocked requests; run the production build and diff checks.
+- Scope: search query preparation, TinyFish request parameters, and focused regression tests. Preserve existing unrelated worktree changes.
+- Verification: 10 focused Node tests passed; main-process TypeScript check and production build passed; Electron sidebar smoke passed with a Korean question and mocked providers, asserting translation before the English TinyFish request. Live search relevance and the installed application were not verified.
+- API reference: https://docs.tinyfish.ai/search-api/reference (`language` result-language parameter), checked with Context7.
+
 ## Goal
 
 MD_Reader의 AI sidebar를 local Ollama 전용 구조에서 Ollama Cloud/OpenAI-compatible API 기반 구조로 바꾸고, Ollama Web Search/Web Fetch를 이용해 답변에 근거와 출처를 붙인다.

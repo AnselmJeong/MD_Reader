@@ -127,3 +127,28 @@ export async function checkHindsightHealth(settings: AgentMemorySettings, signal
     return { ok: false, error: error instanceof Error ? error.message : 'Hindsight is unavailable' }
   }
 }
+
+
+/** Use server relevance order inside each group. Avoid filling the panel with one source. */
+export function readingConnections(results: HindsightMemoryResult[], currentTitle: string, limit = 3): string[] {
+  const seen = new Set<string>()
+  const sources = new Set<string>()
+  const other: string[] = []
+  const local: string[] = []
+  const extra: string[] = []
+  const normalize = (text: string) => text.normalize('NFC').trim().replace(/\s+/g, ' ').toLowerCase()
+  for (const item of results) {
+    const key = normalize(item.memory)
+    if (!key || seen.has(key)) continue
+    seen.add(key)
+    const title = String(item.metadata?.document_title ?? '').trim().slice(0, 160)
+    const chapter = String(item.metadata?.chapter_label ?? '').trim().slice(0, 100)
+    const source = normalize(title)
+    const line = [title ? '《' + title + '》' : '이전 독서 메모', chapter, item.memory.trim().slice(0, 400)].filter(Boolean).join(' · ')
+    if (sources.has(source)) extra.push(line)
+    else if (title && source !== normalize(currentTitle)) other.push(line)
+    else local.push(line)
+    sources.add(source)
+  }
+  return [...other, ...local, ...extra].slice(0, limit)
+}

@@ -38,6 +38,14 @@ app.whenReady().then(async () => {
     const { getAgentMemorySettings, updateAgentMemorySettings, connectAgentMemorySettings } = require('../src/main/agent-memory-settings')
     const { ensureHindsightBank, retainHindsightMemory, recallHindsight, checkHindsightHealth } = require('../src/main/hindsight-client')
     const { migrateAgentMemorySchema } = require('../src/main/chat-session-service')
+    const { readingConnections } = require('../src/main/hindsight-client')
+    const cards = readingConnections([
+      { memory: 'one', metadata: { document_title: 'Current' } },
+      { memory: 'two', metadata: { document_title: 'Another', chapter_label: '2' } },
+      { memory: ' TWO ' }, { memory: 'three', metadata: { document_title: 'Another' } },
+      { memory: 'four', metadata: { document_title: 'Third' } }
+    ], 'Current')
+    assert.deepEqual(cards, ['《Another》 · 2 · two', '《Third》 · four', '《Current》 · one'])
     const initial = getAgentMemorySettings()
     assert.equal(initial.hindsightBankId, 'MD-reader'); assert.equal(initial.enabled, false)
     assert.equal(initial.hindsightApiKey, ''); assert.equal(initial.hindsightBaseUrl, 'http://127.0.0.1:8888')
