@@ -76,9 +76,9 @@ function ChapterConnections({ decks, bookTitle, chapterTitle }: { decks: CoachDe
         {item.excerpt && <span className="coach-excerpt">{item.excerpt}</span>}
       </li>)}</ul></div>}
     {loading && <p className="coach-inline-status"><Loader2 className="coach-spin" />장기 기억에서 연결을 찾는 중…</p>}
-    {memory?.items.length ? <div className="coach-block"><p className="coach-subhead">장기 기억(Hindsight)에서</p>
+    {memory?.items.length ? <div className="coach-block"><p className="coach-subhead">Hindsight · 함께 읽을 독서 메모</p>
       <ul className="coach-bullets">{memory.items.map(item => <li key={item}>{item}</li>)}</ul></div> : null}
-    {memory?.status === 'error' && <p className="coach-footnote">장기 기억에 연결하지 못했습니다: {memory.error}</p>}
+    {memory?.status === 'error' && <p className="coach-footnote">장기 기억에 연결하지 못했습니다: {memory.error} <button className="coach-chip-button" onClick={() => void useCoachStore.getState().loadMemoryLinks(decks, bookTitle, chapterTitle)}>다시 연결</button></p>}
   </section>
 }
 
@@ -185,6 +185,7 @@ export function CoachTab() {
         <p className="coach-hint">이 장에 잠시 머물면 코치가 카드를 준비합니다. 바로 받으려면 "이 장 준비"를 누르세요.</p>}
     </section>
 
+    {decks.length > 0 && <ChapterConnections decks={decks} bookTitle={bookTitle} chapterTitle={chapterLabel ?? ''} />}
     {decks.map(deck => {
       const mine = isUserDeck(deck)
       const shownIds = new Set(mine ? deck.cards.filter(card => !suppressed.has(card.id)).map(card => card.id)
@@ -217,7 +218,6 @@ export function CoachTab() {
       {insertStatus && <p role="status" className="coach-footnote">{insertStatus}</p>}
     </section>}
 
-    {decks.length > 0 && <ChapterConnections decks={decks} bookTitle={bookTitle} chapterTitle={chapterLabel ?? ''} />}
     <ReviewList />
 
     <section className="coach-panel">

@@ -3,9 +3,13 @@
 MD Reader uses the local API at `http://127.0.0.1:8888` with bank **MD-reader**.
 The old unauthenticated ecoplay default migrates on launch. An explicit key or
 another endpoint is preserved. The Control Plane now requires a browser login.
-The coach reads at most one source-labelled insight for each deck group.
-Simultaneous requests share one lookup and the week-long cache key includes the
-server, bank, book, chapter and deck keys. Old unfiltered cache entries are ignored.
+When automatic coaching is enabled the current chapter triggers a lookup after
+1.8 seconds of stable navigation. Opening the coach tab also works on demand.
+Up to three deduplicated notes appear before the cards, prioritizing other books
+and identifying supplied book and chapter labels. Chat can refer to notes by R number.
+Simultaneous requests share a lookup. The v3 cache key includes the server, bank,
+book, chapter and deck keys. Positive results expire after a day, empty results after
+ten minutes on the next service lookup. Errors can be retried from the coach panel.
 Existing curated documents need the reading-insight tag. Update tags with
 add_tags after checking the source metadata. Changes may rebuild observations.
 App setup and reading-profile notes are excluded from the learning query.

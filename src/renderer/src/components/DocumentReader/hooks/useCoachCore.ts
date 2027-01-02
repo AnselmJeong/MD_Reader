@@ -173,6 +173,14 @@ export function useCoachCore({
   useEffect(() => {
     if (chapterDecks.length) void useCoachStore.getState().loadLinks(chapterDecks, bookTitle, chapterLabel ?? '')
   }, [chapterLinksKey]) // eslint-disable-line react-hooks/exhaustive-deps
+  // Wait for navigation to settle. Never send prefetched chapters to memory.
+  useEffect(() => {
+    if (!automatic || !chapterDecks.length) return
+    const timer = window.setTimeout(() => {
+      void useCoachStore.getState().loadMemoryLinks(chapterDecks, bookTitle, chapterLabel ?? '')
+    }, 1800)
+    return () => window.clearTimeout(timer)
+  }, [automatic, chapterLinksKey, bookTitle, chapterLabel]) // eslint-disable-line react-hooks/exhaustive-deps
   // Terms the reader already marked "이미 알아요" in another book are not marked again.
   const knownElsewhere = useMemo(() => {
     const ids = new Set<string>()
